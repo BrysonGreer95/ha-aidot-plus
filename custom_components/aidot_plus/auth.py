@@ -65,7 +65,7 @@ class LoginKeeper:
         self.aidot_entry = aidot_entry
         self.coordinator: Any = None
         self._lock = asyncio.Lock()
-        self._last_login = 0.0
+        self._last_login: float | None = None
         self.relogins = 0
 
     def attach(self, coordinator: Any) -> None:
@@ -113,7 +113,11 @@ class LoginKeeper:
         if self.coordinator is None:
             raise HomeAssistantError("AiDot isn't set up yet.")
         async with self._lock:
-            if not force and time.monotonic() - self._last_login < RELOGIN_COOLDOWN:
+            if (
+                not force
+                and self._last_login is not None
+                and time.monotonic() - self._last_login < RELOGIN_COOLDOWN
+            ):
                 return
             client = self.coordinator.client
             try:

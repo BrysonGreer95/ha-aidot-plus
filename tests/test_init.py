@@ -150,6 +150,16 @@ async def test_logins_are_rate_limited(hass: HomeAssistant) -> None:
     assert client.logins == 1
 
 
+async def test_first_login_right_after_boot(hass: HomeAssistant, monkeypatch) -> None:
+    """The uptime clock starts near zero on a fresh boot; the first re-login still runs."""
+    monkeypatch.setattr("custom_components.aidot_plus.auth.time.monotonic", lambda: 5.0)
+    client = FakeClient(failures=1)
+    await setup(hass, client)
+
+    assert await client.async_session_get("/houses") == {"ok": "/houses"}
+    assert client.logins == 1
+
+
 async def test_relogin_action_forces_a_login(hass: HomeAssistant) -> None:
     client = FakeClient()
     manager, _, _ = await setup(hass, client)
