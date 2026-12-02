@@ -1,0 +1,41 @@
+set_pattern:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+          multiple: true
+    colors:
+      required: true
+      example: '["red", "green", "warm_white"]'
+      selector:
+        object:
+    repeat:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 255
+          mode: box
+    offset:
+      default: 0
+      selector:
+        number:
+          min: -255
+          max: 255
+          mode: box
+    brightness_pct:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    bulb_count:
+      selector:
+        number:
+          min: 1
+          max: 255
+          mode: box
+relogin:

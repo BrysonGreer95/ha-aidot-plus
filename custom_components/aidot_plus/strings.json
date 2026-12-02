@@ -1,0 +1,44 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AiDot Plus",
+        "description": "Adds per-light patterns to your AiDot permanent lights and keeps the AiDot login working.",
+        "data": { "bulb_count": "Lights per controller" },
+        "data_description": { "bulb_count": "72 for a 100 ft Linkind strand." }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "AiDot Plus is already set up.",
+      "aidot_missing": "Set up the AiDot integration first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": { "bulb_count": "Lights per controller" }
+      }
+    }
+  },
+  "services": {
+    "set_pattern": {
+      "name": "Set pattern",
+      "description": "Sets every light on the strand from a list of colors, over the local network.",
+      "fields": {
+        "entity_id": { "name": "Lights", "description": "AiDot permanent lights." },
+        "colors": {
+          "name": "Colors",
+          "description": "Colors in order. Names (red, warm_white, cool_white, off), \"#rrggbb\", [r, g, b] or [r, g, b, cool white, warm white]. The list repeats along the strand."
+        },
+        "repeat": { "name": "Lights per color", "description": "How many lights in a row share each color." },
+        "offset": { "name": "Offset", "description": "Shifts the pattern this many lights along the strand. Step it to make a chase." },
+        "brightness_pct": { "name": "Brightness", "description": "Brightness of the whole strand." },
+        "bulb_count": { "name": "Light count", "description": "Overrides the light count set for the integration." }
+      }
+    },
+    "relogin": {
+      "name": "Log in again",
+      "description": "Logs the AiDot integration in to the AiDot cloud again. Built-in effects need this login."
+    }
+  }
+}
