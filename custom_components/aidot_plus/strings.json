@@ -113,7 +113,7 @@
     },
     "set_layout": {
       "name": "Set layout",
-      "description": "How many lights are installed and how the roofline is split into sections, in wiring order.",
+      "description": "How many lights are installed and how the run is split into sections, in wiring order from the controller.",
       "fields": {
         "entity_id": {
           "name": "Light",
@@ -125,7 +125,7 @@
         },
         "sections": {
           "name": "Sections",
-          "description": "List of {name, count, shape}; shape is flat, up or down. Counts must add up to the installed lights."
+          "description": "List of {name, count, direction, hidden}. Direction is how the run goes as seen from the street: right, left, up, down, up-right, down-right, up-left or down-left. Hidden sections (bulbs tucked out of sight) stay off. Counts must add up to the installed lights."
         }
       }
     }

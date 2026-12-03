@@ -31,11 +31,33 @@ async def test_layout_limits_patterns_to_installed_lights(hass: HomeAssistant) -
         hass,
         "set_layout",
         lights=3,
-        sections=[{"name": "Lower", "count": 2}, {"name": "Peak", "count": 1, "shape": "up"}],
+        sections=[{"name": "Lower", "count": 2}, {"name": "Side", "count": 1, "direction": "up"}],
     )
     await call(hass, "set_pattern", colors=["red"])
 
     assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [RED, RED, RED, OFF]
+
+
+async def test_hidden_bulbs_stay_off_and_patterns_skip_them(hass: HomeAssistant) -> None:
+    """Bryson's run starts with bulbs tucked out of sight at the bottom left."""
+    _, device_client, _ = await setup(hass)
+    await call(
+        hass,
+        "set_layout",
+        lights=4,
+        sections=[
+            {"name": "Hidden start", "count": 1, "direction": "right", "hidden": True},
+            {"name": "Lower eave", "count": 2, "direction": "right"},
+            {"name": "Upper eave", "count": 1, "direction": "left"},
+        ],
+    )
+    await call(hass, "set_pattern", colors=["red", "warm_white"])
+    # The pattern starts at the first visible bulb.
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [OFF, RED, WARM, RED]
+
+    await call(hass, "save_look", name="All red", colors=["red", "red", "red", "red"])
+    await call(hass, "apply_look", name="All red")
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [OFF, RED, RED, RED]
 
 
 @pytest.mark.parametrize(
@@ -44,6 +66,7 @@ async def test_layout_limits_patterns_to_installed_lights(hass: HomeAssistant) -
         (3, [{"name": "A", "count": 2}], "add up to 2"),
         (9, [], "drives 4 lights"),
         (3, [{"name": " ", "count": 3}], "name is required"),
+        (2, [{"name": "A", "count": 2, "hidden": True}], "visible"),
     ],
 )
 async def test_bad_layouts_are_refused(hass: HomeAssistant, lights, sections, match) -> None:
@@ -94,7 +117,7 @@ async def test_save_apply_and_select_a_look(
     ]
     assert device["layout"] == {
         "lights": 4,
-        "sections": [{"name": "Roofline", "count": 4, "shape": "flat"}],
+        "sections": [{"name": "Roofline", "count": 4, "direction": "right", "hidden": False}],
     }
     assert device["layout_saved"] is False
 

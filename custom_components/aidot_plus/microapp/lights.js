@@ -18,22 +18,44 @@ export const PALETTE = [
   { name: "Off", hex: OFF },
 ];
 
-const STEP = { flat: [1, 0], up: [0.72, -0.72], down: [0.72, 0.72] };
+/** Which way a section runs, as seen from the street. y grows downward. */
+export const DIRECTIONS = [
+  ["right", "→ Right", [1, 0]],
+  ["left", "← Left", [-1, 0]],
+  ["up", "↑ Up", [0, -1]],
+  ["down", "↓ Down", [0, 1]],
+  ["up-right", "↗ Up right", [0.72, -0.72]],
+  ["down-right", "↘ Down right", [0.72, 0.72]],
+  ["up-left", "↖ Up left", [-0.72, -0.72]],
+  ["down-left", "↙ Down left", [-0.72, 0.72]],
+];
+const STEP = Object.fromEntries(DIRECTIONS.map(([key, , step]) => [key, step]));
 
-/** One point per light, walking the sections in wiring order. */
+/**
+ * One point per visible light, walking the sections in wiring order. Hidden sections (bulbs
+ * tucked out of sight) get no points but still take their light numbers, so `index` is the
+ * light's position on the strand.
+ */
 export function pointsFor(sections) {
   const points = [];
   let x = 0;
   let y = 0;
+  let index = 0;
   sections.forEach((section, s) => {
-    const [dx, dy] = STEP[section.shape] || STEP.flat;
-    for (let i = 0; i < section.count; i++) {
+    const [dx, dy] = STEP[section.direction] || STEP.right;
+    for (let i = 0; i < section.count; i++, index++) {
+      if (section.hidden) continue;
       x += dx;
       y += dy;
-      points.push({ x, y, section: s });
+      points.push({ x, y, section: s, index });
     }
   });
   return points;
+}
+
+/** Per light on the strand: true unless it's in a hidden section. */
+export function activeMask(sections) {
+  return sections.flatMap((s) => Array(s.count).fill(!s.hidden));
 }
 
 /** viewBox that fits the points with room for the dots. */
@@ -78,11 +100,24 @@ export function fromCss(css) {
   return m ? `${m[1].toLowerCase()}0000` : null;
 }
 
-/** Repeat `colors`, `width` lights each, over `count` lights. */
-export function stripes(colors, width, count) {
+/** Repeat `colors`, `width` lights each, over the lights `mask` allows; the rest are off. */
+export function stripes(colors, width, count, mask = null) {
   const out = [];
-  for (let i = 0; i < count; i++) out.push(colors[Math.floor(i / width) % colors.length]);
+  let seen = 0;
+  for (let i = 0; i < count; i++) {
+    if (mask && !mask[i]) {
+      out.push(OFF);
+      continue;
+    }
+    out.push(colors[Math.floor(seen / width) % colors.length]);
+    seen++;
+  }
   return out;
+}
+
+/** Hidden lights forced off. */
+export function maskOff(pixels, mask) {
+  return pixels.map((p, i) => (mask[i] === false ? OFF : p));
 }
 
 /** Pixels resized to `count` lights: extra lights are warm white, missing ones dropped. */
@@ -99,5 +134,6 @@ export function checkLayout(lights, sections) {
   if (sections.some((s) => !Number.isInteger(s.count) || s.count < 1)) return "Every section needs at least one light.";
   const total = sections.reduce((n, s) => n + s.count, 0);
   if (sections.length && total !== lights) return `Sections add up to ${total} lights, not ${lights}.`;
+  if (sections.length && sections.every((s) => s.hidden)) return "At least one section has to be visible.";
   return null;
 }

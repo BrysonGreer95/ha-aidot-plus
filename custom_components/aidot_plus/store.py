@@ -17,7 +17,8 @@ from .const import DOMAIN
 STORAGE_VERSION = 1
 SAVE_DELAY = 1.0
 
-SHAPES = ("flat", "up", "down")
+# Which way the run goes, as seen from the street, in wiring order.
+DIRECTIONS = ("right", "left", "up", "down", "up-right", "down-right", "up-left", "down-left")
 MAX_SECTIONS = 20
 MAX_LOOKS = 100
 MAX_NAME = 40
@@ -39,20 +40,33 @@ def clean_name(name: Any, limit: int = MAX_NAME) -> str:
 
 
 def check_sections(lights: int, sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Sections cover the lights in wiring order with no gaps."""
+    """Sections cover the lights in wiring order with no gaps. Hidden sections (bulbs tucked out
+    of sight) stay off and patterns skip them."""
     if not sections:
-        return [{"name": "Roofline", "count": lights, "shape": "flat"}]
+        return [{"name": "Roofline", "count": lights, "direction": "right", "hidden": False}]
     if len(sections) > MAX_SECTIONS:
         raise StoreError(f"Up to {MAX_SECTIONS} sections.")
     out = []
     for section in sections:
         count = section.get("count")
-        shape = section.get("shape", "flat")
+        direction = section.get("direction", "right")
+        hidden = section.get("hidden", False)
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             raise StoreError("Each section needs at least one light.")
-        if shape not in SHAPES:
-            raise StoreError(f"Section shape must be one of {', '.join(SHAPES)}.")
-        out.append({"name": clean_name(section.get("name"), 30), "count": count, "shape": shape})
+        if direction not in DIRECTIONS:
+            raise StoreError(f"Section direction must be one of {', '.join(DIRECTIONS)}.")
+        if not isinstance(hidden, bool):
+            raise StoreError("Hidden must be true or false.")
+        out.append(
+            {
+                "name": clean_name(section.get("name"), 30),
+                "count": count,
+                "direction": direction,
+                "hidden": hidden,
+            }
+        )
+    if all(s["hidden"] for s in out):
+        raise StoreError("At least one section has to be visible.")
     if sum(s["count"] for s in out) != lights:
         raise StoreError(f"Sections add up to {sum(s['count'] for s in out)} lights, not {lights}.")
     return out
@@ -90,6 +104,16 @@ class LookStore:
         if saved:
             return saved
         return {"lights": default_lights, "sections": check_sections(default_lights, [])}
+
+    def active(self, dev_id: str, bulb_count: int) -> list[bool]:
+        """Per light on the controller: True if it's installed and not in a hidden section."""
+        if not self.has_layout(dev_id):
+            return [True] * bulb_count
+        flags: list[bool] = []
+        for section in self.layout(dev_id, bulb_count)["sections"]:
+            flags += [not section["hidden"]] * section["count"]
+        flags = flags[:bulb_count]
+        return flags + [False] * (bulb_count - len(flags))
 
     def has_layout(self, dev_id: str) -> bool:
         """Whether the layout was ever saved."""

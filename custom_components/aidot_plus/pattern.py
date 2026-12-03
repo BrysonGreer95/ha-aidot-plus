@@ -88,14 +88,15 @@ def build_canvas(
     bulb_count: int,
     repeat: int = 1,
     offset: int = 0,
-    lit: int | None = None,
+    active: Sequence[bool] | None = None,
 ) -> str:
     """Tile ``colors`` across the strand and return the colorSync hex string.
 
     ``repeat`` is how many lights in a row share each color. ``offset`` shifts
     the whole pattern that many lights along the strand, so stepping it makes
-    a chase. ``lit`` limits the pattern to the first lights (the ones actually
-    installed); the rest are sent off.
+    a chase. ``active`` marks the lights a pattern may use (installed and not
+    hidden); the others are sent off, and the pattern runs over the active ones
+    only, so it starts at the first light anyone can see.
     """
     if not colors:
         raise PatternError("A pattern needs at least one color.")
@@ -104,15 +105,16 @@ def build_canvas(
     if repeat < 1:
         raise PatternError("Repeat must be at least 1.")
 
-    lit = bulb_count if lit is None else max(0, min(lit, bulb_count))
     period = len(colors) * repeat
     pixels = []
+    seen = 0
     for index in range(bulb_count):
-        if index >= lit:
+        if active is not None and not (index < len(active) and active[index]):
             pixels.append(NAMED_PIXELS["off"])
             continue
-        position = (index - offset) % period
+        position = (seen - offset) % period
         pixels.append(colors[position // repeat])
+        seen += 1
 
     header = bytes((0x01, bulb_count, 0x00))
     body = b"".join(bytes(pixel) for pixel in pixels)

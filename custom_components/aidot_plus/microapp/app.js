@@ -3,10 +3,13 @@
 
 import { connect } from "/microapps/_sdk/microapps-sdk.js";
 import {
+  DIRECTIONS,
   OFF,
   PALETTE,
   WARM_WHITE,
+  activeMask,
   checkLayout,
+  maskOff,
   fit,
   fromCss,
   pointsFor,
@@ -34,6 +37,7 @@ const state = {
   history: [],
   stripe: [],
   points: [],
+  mask: [],
 };
 
 let liveTimer;
@@ -85,8 +89,10 @@ async function openDevice() {
   const draft = await state.app.storage.get(`draft:${d.entity_id}`).catch(() => null);
   const current = d.looks.find((l) => l.name === d.current_look);
   const start = draft?.pixels || current?.pixels || [];
+  state.mask = activeMask(d.layout.sections);
   state.pixels = fit(start.length ? start : [WARM_WHITE], d.layout.lights);
   if (!start.length) state.pixels.fill(WARM_WHITE);
+  state.pixels = maskOff(state.pixels, state.mask);
   state.brightness = draft?.brightness ?? current?.brightness_pct ?? 80;
   state.history = [];
   $("brightness").value = state.brightness;
@@ -98,6 +104,7 @@ async function openDevice() {
 }
 
 function changed({ send = true } = {}) {
+  state.pixels = maskOff(state.pixels, state.mask);
   paintDots();
   clearTimeout(draftTimer);
   const entity = state.device.entity_id;
@@ -149,12 +156,12 @@ function renderRoof() {
   line.setAttribute("points", state.points.map((p) => `${p.x},${p.y}`).join(" "));
   svg.append(line);
 
-  state.points.forEach((p, i) => {
+  state.points.forEach((p) => {
     const dot = document.createElementNS(SVG, "circle");
     dot.setAttribute("cx", p.x);
     dot.setAttribute("cy", p.y);
     dot.setAttribute("r", 0.36);
-    dot.dataset.i = i;
+    dot.dataset.i = p.index;
     svg.append(dot);
   });
 
@@ -163,8 +170,9 @@ function renderRoof() {
     ...sections.map((s, i) =>
       el("button", {
         type: "button",
-        class: "section-chip",
-        text: `${s.name} · ${s.count}`,
+        class: `section-chip ${s.hidden ? "is-hidden" : ""}`,
+        text: s.hidden ? `${s.name} · ${s.count} hidden, off` : `${s.name} · ${s.count}`,
+        disabled: s.hidden,
         onclick: () => {
           remember();
           state.pixels.fill(state.color, ranges[i][0], ranges[i][1]);
@@ -201,15 +209,15 @@ function lightAt(event) {
   const matrix = svg.getScreenCTM();
   if (!matrix) return -1;
   const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-  let best = -1;
+  let best = null;
   let bestDist = 0.75 ** 2;
-  state.points.forEach((p, i) => {
+  for (const p of state.points) {
     const d = (p.x - pt.x) ** 2 + (p.y - pt.y) ** 2;
     if (d < bestDist) {
-      best = i;
+      best = p;
       bestDist = d;
     }
-  });
+  }
   return best;
 }
 
@@ -220,12 +228,12 @@ function setupPainting() {
   let painting = false;
 
   const paint = (event, first) => {
-    const i = lightAt(event);
-    if (i < 0) return;
+    const point = lightAt(event);
+    if (!point) return;
+    const i = point.index;
     if (state.mode === "section") {
       if (!first) return;
-      const s = state.points[i].section;
-      const [start, end] = sectionRanges(state.device.layout.sections)[s];
+      const [start, end] = sectionRanges(state.device.layout.sections)[point.section];
       state.pixels.fill(state.color, start, end);
       changed();
       return;
@@ -257,7 +265,7 @@ function setupPainting() {
     if (!tapStart) return;
     const moved = Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y);
     tapStart = null;
-    if (moved > 10 || lightAt(event) < 0) return;
+    if (moved > 10 || !lightAt(event)) return;
     remember();
     paint(event, true);
   });
@@ -338,7 +346,7 @@ function setupTools() {
   $("stripe-apply").addEventListener("click", () => {
     const width = Math.max(1, Math.min(20, Number($("stripe-width").value) || 1));
     remember();
-    state.pixels = stripes(state.stripe, width, state.pixels.length);
+    state.pixels = stripes(state.stripe, width, state.pixels.length, state.mask);
     changed();
   });
   $("brightness").addEventListener("input", (event) => {
@@ -387,7 +395,7 @@ function renderLooks() {
       ]);
       open.addEventListener("click", async () => {
         remember();
-        state.pixels = fit(look.pixels, d.layout.lights);
+        state.pixels = maskOff(fit(look.pixels, d.layout.lights), state.mask);
         if (look.brightness_pct) {
           state.brightness = look.brightness_pct;
           $("brightness").value = state.brightness;
@@ -450,18 +458,18 @@ function setupLooks() {
 
 // ---- layout -----------------------------------------------------------------
 
-const SHAPES = [
-  ["flat", "Flat"],
-  ["up", "Slope up"],
-  ["down", "Slope down"],
-];
-
 function sectionRow(section) {
-  const shape = el("select", { "aria-label": "Shape" }, SHAPES.map(([v, t]) => el("option", { value: v, text: t, selected: v === section.shape })));
+  const direction = el(
+    "select",
+    { "aria-label": "Direction", class: "s-dir" },
+    DIRECTIONS.map(([v, t]) => el("option", { value: v, text: t, selected: v === section.direction })),
+  );
+  const hidden = el("input", { type: "checkbox", class: "s-hidden", checked: !!section.hidden });
   return el("li", { class: "section-row" }, [
     el("input", { type: "text", value: section.name, maxlength: "30", "aria-label": "Section name", class: "s-name" }),
     el("input", { type: "number", min: "1", value: String(section.count), inputmode: "numeric", "aria-label": "Lights", class: "s-count" }),
-    shape,
+    direction,
+    el("label", { class: "s-hide", title: "Bulbs tucked out of sight stay off" }, [hidden, el("span", { text: "Hidden" })]),
     el("button", { type: "button", class: "btn icon", "aria-label": "Remove section", text: "×", onclick: (e) => e.currentTarget.closest("li").remove() }),
   ]);
 }
@@ -479,7 +487,7 @@ function setupLayout() {
   $("layout-cancel").addEventListener("click", () => dialog.close());
   $("section-add").addEventListener("click", () => {
     const n = $("section-list").children.length + 1;
-    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, shape: "flat" }));
+    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, direction: "right", hidden: false }));
   });
   $("layout-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -487,7 +495,8 @@ function setupLayout() {
     const sections = [...$("section-list").children].map((li) => ({
       name: li.querySelector(".s-name").value.trim(),
       count: Number(li.querySelector(".s-count").value),
-      shape: li.querySelector("select").value,
+      direction: li.querySelector(".s-dir").value,
+      hidden: li.querySelector(".s-hidden").checked,
     }));
     const problem = checkLayout(lights, sections);
     if (problem) {
@@ -497,6 +506,7 @@ function setupLayout() {
     try {
       await state.app.callService("aidot_plus", "set_layout", { entity_id: state.device.entity_id, lights, sections });
       await loadDevices();
+      state.mask = activeMask(state.device.layout.sections);
       state.pixels = fit(state.pixels, state.device.layout.lights);
       renderRoof();
       changed();
