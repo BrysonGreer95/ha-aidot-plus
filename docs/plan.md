@@ -22,7 +22,7 @@ Goal: custom looks on the Linkind eave lights, run from Home Assistant, over the
 | 4 | Roofline zones: name light ranges (upper, peak, lower) in options so patterns can target a section | Light numbers for each section |
 | 5 | Holiday looks as patterns in `script.light_scenes` (Christmas, Eagles, July 4th) | Story 1 |
 | 6 | Built-in effects over the LAN: check whether `runLScript` works locally, then drop the cloud for effects | Spike |
-| 7 | Music sync spike: only if the controller holds about 20 frames a second | Speed test results |
+| 7 | Song light shows: a timed sequence of patterns that plays with a song (not live beat detection). Design in xLights (open source), export the sequence, `aidot_plus.play_show` plays it while HA starts the song on an Echo, with an adjustable start offset | Speed test results, story 3 |
 | 8 | Upstream `colorSync` and the re-login fix to python-aidot / HA core, then retire what lands | Stories 1-3 stable |
 
 ## Constraints
