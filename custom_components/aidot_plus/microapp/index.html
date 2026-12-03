@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Eave Lights</title>
+  <link rel="icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="app" class="app" aria-busy="true">
+    <header class="top">
+      <div class="top-left">
+        <select id="device" class="device" aria-label="Lights" hidden></select>
+        <p id="status" class="status" role="status">Connecting…</p>
+      </div>
+      <div class="top-right">
+        <label class="live">
+          <input id="live" type="checkbox" checked />
+          <span class="live-track" aria-hidden="true"><span class="live-dot"></span></span>
+          <span>Live on the house</span>
+        </label>
+      </div>
+    </header>
+
+    <section class="stage card" aria-label="Roofline">
+      <div id="roof-scroll" class="roof-scroll">
+        <svg id="roof" class="roof" role="img" aria-label="Roofline lights"></svg>
+      </div>
+      <div id="sections" class="sections"></div>
+    </section>
+
+    <div class="panes">
+      <section class="pane card" aria-labelledby="color-h">
+        <div class="pane-head">
+          <h2 id="color-h">Color</h2>
+          <div class="seg" role="radiogroup" aria-label="Brush">
+            <button type="button" role="radio" data-mode="paint" aria-checked="true">Paint</button>
+            <button type="button" role="radio" data-mode="section" aria-checked="false">Section</button>
+          </div>
+        </div>
+        <div id="palette" class="palette" role="radiogroup" aria-label="Colors"></div>
+        <div class="row">
+          <label class="bright">
+            <span>Brightness</span>
+            <input id="brightness" type="range" min="5" max="100" step="5" value="80" />
+            <output id="brightness-out">80%</output>
+          </label>
+        </div>
+        <div class="row actions">
+          <button type="button" class="btn" id="fill-all">Fill all</button>
+          <button type="button" class="btn" id="stripes">Stripes</button>
+          <button type="button" class="btn" id="undo" disabled>Undo</button>
+        </div>
+        <div id="stripe-panel" class="stripe-panel" hidden>
+          <p class="hint">Tap colors to build the repeat, then apply.</p>
+          <div id="stripe-colors" class="stripe-colors"></div>
+          <div class="row">
+            <label class="count">Lights per color
+              <input id="stripe-width" type="number" min="1" max="20" value="3" inputmode="numeric" />
+            </label>
+            <button type="button" class="btn" id="stripe-clear">Clear</button>
+            <button type="button" class="btn primary" id="stripe-apply" disabled>Apply</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane card" aria-labelledby="looks-h">
+        <div class="pane-head">
+          <h2 id="looks-h">Looks</h2>
+          <button type="button" class="btn primary" id="save">Save look</button>
+        </div>
+        <form id="save-form" class="save-form" hidden>
+          <input id="save-name" type="text" maxlength="40" placeholder="Name, like Candy cane" aria-label="Look name" required />
+          <button type="submit" class="btn primary">Save</button>
+          <button type="button" class="btn" id="save-cancel">Cancel</button>
+        </form>
+        <ul id="looks" class="looks"></ul>
+        <p id="looks-empty" class="hint" hidden>No looks yet. Paint the roofline, then save it.</p>
+        <button type="button" class="btn ghost" id="layout-open">Edit roofline</button>
+      </section>
+    </div>
+
+    <dialog id="layout" class="sheet" aria-labelledby="layout-h">
+      <form method="dialog" id="layout-form">
+        <h2 id="layout-h">Roofline</h2>
+        <p class="hint">List the sections in wiring order, starting at the controller. Up and down are the slopes of a peak.</p>
+        <label class="count">Installed lights
+          <input id="lights" type="number" min="1" inputmode="numeric" required />
+        </label>
+        <ol id="section-list" class="section-list"></ol>
+        <button type="button" class="btn ghost" id="section-add">Add section</button>
+        <p id="layout-error" class="error" role="alert"></p>
+        <div class="row end">
+          <button type="button" class="btn" id="layout-cancel">Cancel</button>
+          <button type="submit" class="btn primary" value="save">Save roofline</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

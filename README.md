@@ -4,6 +4,8 @@ Home Assistant add-on for Linkind permanent outdoor lights on the core [AiDot in
 
 - **Per-light patterns** over the local network (`aidot_plus.set_pattern`).
 - **Login that heals itself.** When AiDot expires the cloud login, it logs in again and retries, so built-in effects keep working.
+- **Saved looks and the roofline layout**, stored in Home Assistant: `save_look`, `apply_look`, `delete_look`, `set_layout`, and a **Look** selector per light (`select.eave_lights_look`) so automations, scripts and voice assistants can pick a look.
+- **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): paint the roofline light by light, live on the house, and save looks. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
 - **Quiet logs.** The library writes every packet (with the light's local password) to the log at WARNING. This drops those to ERROR.
 
 It reuses the core integration's connection to each controller, so there's still one connection per controller. Tested against controller model `LK.light.A002015` on HA 2026.11.
@@ -34,6 +36,21 @@ Colors: `warm_white`, `cool_white`, `neutral_white`, `off`, any CSS color name, 
 
 Built-in effects still go through the AiDot cloud. Patterns don't.
 
+## Looks
+
+```yaml
+action: aidot_plus.apply_look
+data:
+  entity_id: light.eave_lights
+  name: Candy cane
+```
+
+Or `select.select_option` on `select.eave_lights_look`. Looks store one color per light (`"rrggbbccww"`), so a look saved before you add lights leaves the new ones off until you edit it.
+
+## Layout
+
+`aidot_plus.set_layout` records how many lights are installed and the roofline's sections in wiring order (`flat`, `up` or `down` for a peak's slopes). Patterns and looks only light the installed lights. The Eave Lights app edits this under Edit roofline. The controller's own light count (the integration option, 72 for a 100 ft strand) is the most the layout can hold.
+
 ## Log in again
 
 `aidot_plus.relogin` forces a fresh AiDot login. It also happens on its own whenever AiDot rejects the token.
@@ -53,7 +70,7 @@ It asks for your AiDot login, runs about 30 seconds of tests on the lights, rest
 
 ```bash
 uv venv -p 3.13 .venv && . .venv/bin/activate && uv pip install -r requirements-test.txt
-scripts/verify.sh
+scripts/verify.sh   # ruff, pytest, and the micro app's helper tests (Node 22)
 ```
 
 Plan: [docs/plan.md](docs/plan.md). Protocol credit: [mrzammit/linkind-poc](https://github.com/mrzammit/linkind-poc) (MIT).

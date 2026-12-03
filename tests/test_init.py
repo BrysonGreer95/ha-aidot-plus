@@ -8,6 +8,7 @@ from aidot.exceptions import AidotUserOrPassIncorrect
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -38,8 +39,17 @@ async def setup(
     manager = FakeManager(client or FakeClient(), {DEV_ID: device_coordinator})
     aidot.runtime_data = manager
     aidot.mock_state(hass, ConfigEntryState.LOADED)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=aidot.entry_id, identifiers={("aidot", DEV_ID)}, name="Eave Lights"
+    )
     er.async_get(hass).async_get_or_create(
-        "light", "aidot", DEV_ID, config_entry=aidot, suggested_object_id="eave_lights"
+        "light",
+        "aidot",
+        DEV_ID,
+        config_entry=aidot,
+        device_id=device.id,
+        suggested_object_id="eave_lights",
+        has_entity_name=True,
     )
 
     plus = MockConfigEntry(domain=DOMAIN, data={"bulb_count": 4})

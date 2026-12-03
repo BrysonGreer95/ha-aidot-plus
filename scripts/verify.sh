@@ -5,3 +5,4 @@ cd "$(dirname "$0")/.."
 ruff check .
 ruff format --check .
 python -m pytest -q
+node --test microapp-tests/*.test.mjs

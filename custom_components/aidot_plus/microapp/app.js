@@ -1,0 +1,534 @@
+// Eave Lights: paint the roofline light by light, save looks, and see it live on the house.
+// Talks to Home Assistant only through the Micro Apps host (aidot_plus/devices and aidot_plus.* actions).
+
+import { connect } from "/microapps/_sdk/microapps-sdk.js";
+import {
+  OFF,
+  PALETTE,
+  WARM_WHITE,
+  checkLayout,
+  fit,
+  fromCss,
+  pointsFor,
+  previewColor,
+  sectionRanges,
+  stripes,
+  viewBoxFor,
+} from "./lights.js";
+
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const LIVE_DELAY = 250;
+const DRAFT_DELAY = 1000;
+const HISTORY = 30;
+
+const state = {
+  app: null,
+  devices: [],
+  device: null,
+  pixels: [],
+  color: WARM_WHITE,
+  mode: "paint",
+  brightness: 80,
+  live: true,
+  history: [],
+  stripe: [],
+  points: [],
+};
+
+let liveTimer;
+let draftTimer;
+
+function setStatus(text, tone = "") {
+  const el = $("status");
+  el.textContent = text;
+  el.dataset.tone = tone;
+}
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v !== undefined) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+
+function swatch(hex, extra = {}) {
+  const fill = previewColor(hex);
+  return el("span", { class: `swatch ${fill ? "" : "is-off"}`, style: fill ? `--c:${fill}` : undefined, ...extra });
+}
+
+// ---- data -------------------------------------------------------------------
+
+async function loadDevices() {
+  state.devices = await state.app.ws({ type: "aidot_plus/devices" });
+  if (state.devices.length === 0) {
+    setStatus("No AiDot lights found.", "warn");
+    return false;
+  }
+  const picker = $("device");
+  picker.hidden = state.devices.length < 2;
+  picker.replaceChildren(...state.devices.map((d) => el("option", { value: d.entity_id, text: d.name })));
+  const saved = await state.app.storage.get("device").catch(() => null);
+  const keep = state.device && state.devices.find((d) => d.entity_id === state.device.entity_id);
+  state.device = keep || state.devices.find((d) => d.entity_id === saved) || state.devices[0];
+  picker.value = state.device.entity_id;
+  return true;
+}
+
+async function openDevice() {
+  const d = state.device;
+  const draft = await state.app.storage.get(`draft:${d.entity_id}`).catch(() => null);
+  const current = d.looks.find((l) => l.name === d.current_look);
+  const start = draft?.pixels || current?.pixels || [];
+  state.pixels = fit(start.length ? start : [WARM_WHITE], d.layout.lights);
+  if (!start.length) state.pixels.fill(WARM_WHITE);
+  state.brightness = draft?.brightness ?? current?.brightness_pct ?? 80;
+  state.history = [];
+  $("brightness").value = state.brightness;
+  $("brightness-out").textContent = `${state.brightness}%`;
+  renderRoof();
+  renderLooks();
+  updateUndo();
+  setStatus(d.online ? `${d.layout.lights} lights` : `${d.name} is offline`, d.online ? "" : "warn");
+}
+
+function changed({ send = true } = {}) {
+  paintDots();
+  clearTimeout(draftTimer);
+  const entity = state.device.entity_id;
+  const draft = { pixels: state.pixels, brightness: state.brightness };
+  draftTimer = setTimeout(() => state.app.storage.set(`draft:${entity}`, draft).catch(() => {}), DRAFT_DELAY);
+  if (send && state.live) {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(sendLive, LIVE_DELAY);
+  }
+}
+
+async function sendLive() {
+  try {
+    await state.app.callService("aidot_plus", "set_pattern", {
+      entity_id: state.device.entity_id,
+      colors: state.pixels,
+      brightness_pct: state.brightness,
+    });
+    setStatus("On the house", "ok");
+  } catch (err) {
+    setStatus(err.message, "warn");
+  }
+}
+
+function remember() {
+  state.history.push(state.pixels.slice());
+  if (state.history.length > HISTORY) state.history.shift();
+  updateUndo();
+}
+
+function updateUndo() {
+  $("undo").disabled = state.history.length === 0;
+}
+
+// ---- roofline ---------------------------------------------------------------
+
+function renderRoof() {
+  const svg = $("roof");
+  const sections = state.device.layout.sections;
+  state.points = pointsFor(sections);
+  const box = viewBoxFor(state.points);
+  svg.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+  svg.style.setProperty("--units", box.w.toFixed(2));
+  svg.style.setProperty("--ratio", `${box.w.toFixed(2)} / ${box.h.toFixed(2)}`);
+  svg.replaceChildren();
+
+  const line = document.createElementNS(SVG, "polyline");
+  line.setAttribute("class", "roof-line");
+  line.setAttribute("points", state.points.map((p) => `${p.x},${p.y}`).join(" "));
+  svg.append(line);
+
+  state.points.forEach((p, i) => {
+    const dot = document.createElementNS(SVG, "circle");
+    dot.setAttribute("cx", p.x);
+    dot.setAttribute("cy", p.y);
+    dot.setAttribute("r", 0.36);
+    dot.dataset.i = i;
+    svg.append(dot);
+  });
+
+  const ranges = sectionRanges(sections);
+  $("sections").replaceChildren(
+    ...sections.map((s, i) =>
+      el("button", {
+        type: "button",
+        class: "section-chip",
+        text: `${s.name} · ${s.count}`,
+        onclick: () => {
+          remember();
+          state.pixels.fill(state.color, ranges[i][0], ranges[i][1]);
+          changed();
+        },
+      }),
+    ),
+  );
+  paintDots();
+  requestAnimationFrame(() => {
+    svg.classList.toggle("is-scrolling", $("roof-scroll").scrollWidth > $("roof-scroll").clientWidth + 1);
+    edges();
+  });
+}
+
+/** Fade the side of the roofline that has more off screen. */
+function edges() {
+  const wrap = $("roof-scroll");
+  wrap.classList.toggle("more-left", wrap.scrollLeft > 2);
+  wrap.classList.toggle("more-right", wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
+}
+
+function paintDots() {
+  for (const dot of $("roof").querySelectorAll("circle")) {
+    const hex = state.pixels[Number(dot.dataset.i)] || OFF;
+    const fill = previewColor(hex);
+    dot.setAttribute("class", fill ? "light" : "light is-off");
+    dot.style.setProperty("--c", fill || "transparent");
+  }
+}
+
+function lightAt(event) {
+  const svg = $("roof");
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return -1;
+  const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  let best = -1;
+  let bestDist = 0.75 ** 2;
+  state.points.forEach((p, i) => {
+    const d = (p.x - pt.x) ** 2 + (p.y - pt.y) ** 2;
+    if (d < bestDist) {
+      best = i;
+      bestDist = d;
+    }
+  });
+  return best;
+}
+
+function setupPainting() {
+  const svg = $("roof");
+  $("roof-scroll").addEventListener("scroll", edges, { passive: true });
+  window.addEventListener("resize", () => state.device && renderRoof());
+  let painting = false;
+
+  const paint = (event, first) => {
+    const i = lightAt(event);
+    if (i < 0) return;
+    if (state.mode === "section") {
+      if (!first) return;
+      const s = state.points[i].section;
+      const [start, end] = sectionRanges(state.device.layout.sections)[s];
+      state.pixels.fill(state.color, start, end);
+      changed();
+      return;
+    }
+    if (state.pixels[i] === state.color) return;
+    state.pixels[i] = state.color;
+    changed();
+  };
+
+  // When the roofline scrolls (phones), a swipe scrolls and a tap paints one light.
+  // Otherwise, dragging paints every light it crosses.
+  let tapStart = null;
+  const scrolling = () => svg.classList.contains("is-scrolling");
+
+  svg.addEventListener("pointerdown", (event) => {
+    if (!state.device) return;
+    if (scrolling()) {
+      tapStart = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    painting = true;
+    svg.setPointerCapture(event.pointerId);
+    remember();
+    paint(event, true);
+  });
+  svg.addEventListener("pointermove", (event) => painting && paint(event, false));
+  svg.addEventListener("pointerup", (event) => {
+    painting = false;
+    if (!tapStart) return;
+    const moved = Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y);
+    tapStart = null;
+    if (moved > 10 || lightAt(event) < 0) return;
+    remember();
+    paint(event, true);
+  });
+  svg.addEventListener("pointercancel", () => {
+    painting = false;
+    tapStart = null;
+  });
+}
+
+// ---- color and tools --------------------------------------------------------
+
+function renderPalette() {
+  const pick = (hex, button) => {
+    state.color = hex;
+    for (const b of $("palette").children) b.setAttribute("aria-checked", String(b === button));
+    if (!$("stripe-panel").hidden) addStripe(hex);
+  };
+  const buttons = PALETTE.map(({ name, hex }) => {
+    const button = el("button", { type: "button", class: "pick", role: "radio", "aria-checked": String(hex === state.color), "aria-label": name, title: name }, [swatch(hex)]);
+    button.addEventListener("click", () => pick(hex, button));
+    return button;
+  });
+  const custom = el("input", { type: "color", value: "#ff8000", "aria-label": "Custom color" });
+  const customButton = el("label", { class: "pick custom", role: "radio", "aria-checked": "false", title: "Custom" }, [custom]);
+  custom.addEventListener("input", () => {
+    const hex = fromCss(custom.value);
+    if (hex) pick(hex, customButton);
+  });
+  $("palette").replaceChildren(...buttons, customButton);
+}
+
+function addStripe(hex) {
+  if (state.stripe.length >= 8) return;
+  state.stripe.push(hex);
+  renderStripe();
+}
+
+function renderStripe() {
+  $("stripe-colors").replaceChildren(
+    ...state.stripe.map((hex, i) =>
+      el("button", { type: "button", class: "pick small", "aria-label": "Remove color", onclick: () => {
+        state.stripe.splice(i, 1);
+        renderStripe();
+      } }, [swatch(hex)]),
+    ),
+  );
+  $("stripe-apply").disabled = state.stripe.length === 0;
+}
+
+function setupTools() {
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.addEventListener("click", () => {
+      state.mode = button.dataset.mode;
+      for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-checked", String(b === button));
+    });
+  }
+  $("fill-all").addEventListener("click", () => {
+    remember();
+    state.pixels.fill(state.color);
+    changed();
+  });
+  $("undo").addEventListener("click", () => {
+    const last = state.history.pop();
+    if (!last) return;
+    state.pixels = last;
+    updateUndo();
+    changed();
+  });
+  $("stripes").addEventListener("click", () => {
+    const panel = $("stripe-panel");
+    panel.hidden = !panel.hidden;
+    $("stripes").setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  $("stripe-clear").addEventListener("click", () => {
+    state.stripe = [];
+    renderStripe();
+  });
+  $("stripe-apply").addEventListener("click", () => {
+    const width = Math.max(1, Math.min(20, Number($("stripe-width").value) || 1));
+    remember();
+    state.pixels = stripes(state.stripe, width, state.pixels.length);
+    changed();
+  });
+  $("brightness").addEventListener("input", (event) => {
+    state.brightness = Number(event.target.value);
+    $("brightness-out").textContent = `${state.brightness}%`;
+    changed();
+  });
+  $("live").addEventListener("change", (event) => {
+    state.live = event.target.checked;
+    if (state.live) sendLive();
+    else setStatus("Editing without changing the house");
+  });
+  $("device").addEventListener("change", async (event) => {
+    state.device = state.devices.find((d) => d.entity_id === event.target.value);
+    state.app.storage.set("device", state.device.entity_id).catch(() => {});
+    await openDevice();
+  });
+}
+
+// ---- looks ------------------------------------------------------------------
+
+function renderLooks() {
+  const d = state.device;
+  $("looks-empty").hidden = d.looks.length > 0;
+  $("looks").replaceChildren(
+    ...d.looks.map((look) => {
+      const strip = el("span", { class: "strip", "aria-hidden": "true" });
+      const step = Math.max(1, Math.floor(look.pixels.length / 24));
+      for (let i = 0; i < look.pixels.length; i += step) strip.append(swatch(look.pixels[i]));
+      const remove = el("button", { type: "button", class: "btn icon", "aria-label": `Delete ${look.name}`, text: "×" });
+      remove.addEventListener("click", async () => {
+        if (remove.dataset.confirm !== "1") {
+          remove.dataset.confirm = "1";
+          remove.textContent = "Delete?";
+          setTimeout(() => {
+            remove.dataset.confirm = "";
+            remove.textContent = "×";
+          }, 3000);
+          return;
+        }
+        await act(() => state.app.callService("aidot_plus", "delete_look", { entity_id: d.entity_id, name: look.name }), `Deleted ${look.name}`);
+      });
+      const open = el("button", { type: "button", class: "look-open" }, [
+        el("span", { class: "look-name", text: look.name }),
+        strip,
+      ]);
+      open.addEventListener("click", async () => {
+        remember();
+        state.pixels = fit(look.pixels, d.layout.lights);
+        if (look.brightness_pct) {
+          state.brightness = look.brightness_pct;
+          $("brightness").value = state.brightness;
+          $("brightness-out").textContent = `${state.brightness}%`;
+        }
+        changed({ send: false });
+        if (state.live) await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: d.entity_id, name: look.name }), `${look.name} is on`);
+      });
+      return el("li", { class: `look ${d.current_look === look.name ? "is-current" : ""}` }, [open, remove]);
+    }),
+  );
+}
+
+async function act(run, done) {
+  try {
+    await run();
+    await refresh();
+    setStatus(done, "ok");
+    state.app.haptic("success");
+  } catch (err) {
+    setStatus(err.message, "warn");
+  }
+}
+
+async function refresh() {
+  if (!(await loadDevices())) return;
+  renderLooks();
+}
+
+function setupLooks() {
+  const form = $("save-form");
+  $("save").addEventListener("click", () => {
+    form.hidden = false;
+    $("save").hidden = true;
+    $("save-name").focus();
+  });
+  const close = () => {
+    form.hidden = true;
+    $("save").hidden = false;
+    form.reset();
+  };
+  $("save-cancel").addEventListener("click", close);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("save-name").value.trim();
+    if (!name) return;
+    await act(
+      () =>
+        state.app.callService("aidot_plus", "save_look", {
+          entity_id: state.device.entity_id,
+          name,
+          colors: state.pixels,
+          brightness_pct: state.brightness,
+        }),
+      `Saved ${name}`,
+    );
+    close();
+  });
+}
+
+// ---- layout -----------------------------------------------------------------
+
+const SHAPES = [
+  ["flat", "Flat"],
+  ["up", "Slope up"],
+  ["down", "Slope down"],
+];
+
+function sectionRow(section) {
+  const shape = el("select", { "aria-label": "Shape" }, SHAPES.map(([v, t]) => el("option", { value: v, text: t, selected: v === section.shape })));
+  return el("li", { class: "section-row" }, [
+    el("input", { type: "text", value: section.name, maxlength: "30", "aria-label": "Section name", class: "s-name" }),
+    el("input", { type: "number", min: "1", value: String(section.count), inputmode: "numeric", "aria-label": "Lights", class: "s-count" }),
+    shape,
+    el("button", { type: "button", class: "btn icon", "aria-label": "Remove section", text: "×", onclick: (e) => e.currentTarget.closest("li").remove() }),
+  ]);
+}
+
+function setupLayout() {
+  const dialog = $("layout");
+  $("layout-open").addEventListener("click", () => {
+    const { lights, sections } = state.device.layout;
+    $("lights").value = lights;
+    $("lights").max = state.device.bulb_count;
+    $("section-list").replaceChildren(...sections.map(sectionRow));
+    $("layout-error").textContent = "";
+    dialog.showModal();
+  });
+  $("layout-cancel").addEventListener("click", () => dialog.close());
+  $("section-add").addEventListener("click", () => {
+    const n = $("section-list").children.length + 1;
+    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, shape: "flat" }));
+  });
+  $("layout-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const lights = Number($("lights").value);
+    const sections = [...$("section-list").children].map((li) => ({
+      name: li.querySelector(".s-name").value.trim(),
+      count: Number(li.querySelector(".s-count").value),
+      shape: li.querySelector("select").value,
+    }));
+    const problem = checkLayout(lights, sections);
+    if (problem) {
+      $("layout-error").textContent = problem;
+      return;
+    }
+    try {
+      await state.app.callService("aidot_plus", "set_layout", { entity_id: state.device.entity_id, lights, sections });
+      await loadDevices();
+      state.pixels = fit(state.pixels, state.device.layout.lights);
+      renderRoof();
+      changed();
+      dialog.close();
+      setStatus("Roofline saved", "ok");
+    } catch (err) {
+      $("layout-error").textContent = err.message;
+    }
+  });
+}
+
+// ---- start ------------------------------------------------------------------
+
+async function start() {
+  try {
+    state.app = await connect();
+  } catch (err) {
+    setStatus(err.code === "no_host" ? "Open Eave Lights from your home app." : err.message, "warn");
+    return;
+  }
+  state.app.on("connection", (up) => setStatus(up ? "Connected" : "Offline: changes wait until it's back", up ? "" : "warn"));
+  renderPalette();
+  setupTools();
+  setupPainting();
+  setupLooks();
+  setupLayout();
+  try {
+    if (await loadDevices()) await openDevice();
+  } catch (err) {
+    setStatus(err.message, "warn");
+  }
+  $("app").setAttribute("aria-busy", "false");
+}
+
+start();

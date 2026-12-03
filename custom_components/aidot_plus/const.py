@@ -20,3 +20,14 @@ CANVAS_EFFECT_MODE = 65535
 # The library logs every packet at WARNING, including the light's local
 # password, and its heartbeat alone writes thousands of lines a day.
 NOISY_LOGGERS = ("aidot.device_client", "aidot.discover")
+
+ATTR_NAME = "name"
+ATTR_LIGHTS = "lights"
+ATTR_SECTIONS = "sections"
+
+SERVICE_SAVE_LOOK = "save_look"
+SERVICE_APPLY_LOOK = "apply_look"
+SERVICE_DELETE_LOOK = "delete_look"
+SERVICE_SET_LAYOUT = "set_layout"
+
+WS_DEVICES = "aidot_plus/devices"

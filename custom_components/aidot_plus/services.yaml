@@ -39,3 +39,67 @@ set_pattern:
           max: 255
           mode: box
 relogin:
+save_look:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    name:
+      required: true
+      selector:
+        text:
+    colors:
+      required: true
+      selector:
+        object:
+    brightness_pct:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+apply_look:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    name:
+      required: true
+      selector:
+        text:
+delete_look:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    name:
+      required: true
+      selector:
+        text:
+set_layout:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    lights:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 255
+          mode: box
+    sections:
+      selector:
+        object:

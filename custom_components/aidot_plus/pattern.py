@@ -27,6 +27,7 @@ NAMED_PIXELS: dict[str, Pixel] = {
 }
 
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
+_HEX5 = re.compile(r"^#?([0-9a-fA-F]{10})$")
 
 
 class PatternError(ValueError):
@@ -40,13 +41,17 @@ def parse_color(
     """Turn one color into (r, g, b, cool white, warm white).
 
     Accepts a name from NAMED_PIXELS, any name ``name_to_rgb`` knows,
-    "#rrggbb" or "rrggbb", [r, g, b], or [r, g, b, cool_white, warm_white].
+    "#rrggbb", "rrggbbccww" (with white channels), [r, g, b], or
+    [r, g, b, cool_white, warm_white].
     """
     if isinstance(value, str):
         text = value.strip()
         key = text.lower().replace(" ", "_").replace("-", "_")
         if key in NAMED_PIXELS:
             return NAMED_PIXELS[key]
+        if match := _HEX5.match(text):
+            raw = bytes.fromhex(match.group(1))
+            return (raw[0], raw[1], raw[2], raw[3], raw[4])
         if match := _HEX.match(text):
             raw = bytes.fromhex(match.group(1))
             return (raw[0], raw[1], raw[2], 0, 0)
@@ -73,17 +78,24 @@ def parse_color(
     raise PatternError(f"Unsupported color: {value!r}")
 
 
+def to_hex(pixel: Pixel) -> str:
+    """The 10-digit form looks are stored in."""
+    return bytes(pixel).hex()
+
+
 def build_canvas(
     colors: Sequence[Pixel],
     bulb_count: int,
     repeat: int = 1,
     offset: int = 0,
+    lit: int | None = None,
 ) -> str:
     """Tile ``colors`` across the strand and return the colorSync hex string.
 
     ``repeat`` is how many lights in a row share each color. ``offset`` shifts
     the whole pattern that many lights along the strand, so stepping it makes
-    a chase.
+    a chase. ``lit`` limits the pattern to the first lights (the ones actually
+    installed); the rest are sent off.
     """
     if not colors:
         raise PatternError("A pattern needs at least one color.")
@@ -92,9 +104,13 @@ def build_canvas(
     if repeat < 1:
         raise PatternError("Repeat must be at least 1.")
 
+    lit = bulb_count if lit is None else max(0, min(lit, bulb_count))
     period = len(colors) * repeat
     pixels = []
     for index in range(bulb_count):
+        if index >= lit:
+            pixels.append(NAMED_PIXELS["off"])
+            continue
         position = (index - offset) % period
         pixels.append(colors[position // repeat])
 
