@@ -1,0 +1,144 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AiDot Plus",
+        "description": "Adds per-light patterns to your AiDot permanent lights and keeps the AiDot login working.",
+        "data": {
+          "bulb_count": "Lights per controller"
+        },
+        "data_description": {
+          "bulb_count": "72 for a 100 ft Linkind strand."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "AiDot Plus is already set up.",
+      "aidot_missing": "Set up the AiDot integration first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "bulb_count": "Lights per controller"
+        }
+      }
+    }
+  },
+  "services": {
+    "set_pattern": {
+      "name": "Set pattern",
+      "description": "Sets every light on the strand from a list of colors, over the local network.",
+      "fields": {
+        "entity_id": {
+          "name": "Lights",
+          "description": "AiDot permanent lights."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "Colors in order. Names (red, warm_white, cool_white, off), \"#rrggbb\", [r, g, b] or [r, g, b, cool white, warm white]. The list repeats along the strand."
+        },
+        "repeat": {
+          "name": "Lights per color",
+          "description": "How many lights in a row share each color."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Shifts the pattern this many lights along the strand. Step it to make a chase."
+        },
+        "brightness_pct": {
+          "name": "Brightness",
+          "description": "Brightness of the whole strand."
+        },
+        "bulb_count": {
+          "name": "Light count",
+          "description": "Overrides the light count set for the integration."
+        },
+        "exact": {
+          "name": "Exact",
+          "description": "One color per bulb in wiring order, tucked bulbs included, instead of repeating the colors over the visible bulbs."
+        }
+      }
+    },
+    "relogin": {
+      "name": "Log in again",
+      "description": "Logs the AiDot integration in to the AiDot cloud again. Built-in effects need this login."
+    },
+    "save_look": {
+      "name": "Save look",
+      "description": "Saves a look (a color for each light) under a name. Replaces a look with the same name.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Look name, up to 40 characters."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "One color per light, in wiring order. Same formats as Set pattern."
+        },
+        "brightness_pct": {
+          "name": "Brightness",
+          "description": "Brightness to use with this look."
+        }
+      }
+    },
+    "apply_look": {
+      "name": "Apply look",
+      "description": "Puts a saved look on the lights.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Saved look name."
+        }
+      }
+    },
+    "delete_look": {
+      "name": "Delete look",
+      "description": "Deletes a saved look.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Saved look name."
+        }
+      }
+    },
+    "set_layout": {
+      "name": "Set layout",
+      "description": "How many lights are installed and how the run is split into sections, in wiring order from the controller.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "lights": {
+          "name": "Installed lights",
+          "description": "Lights actually installed, starting from the controller."
+        },
+        "sections": {
+          "name": "Sections",
+          "description": "List of {name, count, direction, hidden, cord}. Direction is how the run goes as you face the house: right, left, up, down, up-right, down-right, up-left or down-left. Hidden: bulbs tucked out of sight; you can still paint them, but repeating patterns skip them. Cord: a run with no bulbs (an extension cord); its count is only how long to draw it. Bulb counts must add up to the installed lights."
+        }
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "look": {
+        "name": "Look"
+      }
+    }
+  }
+}

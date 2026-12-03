@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "id": "eave-lights",
+  "name": "Eave Lights",
+  "version": "0.1.0",
+  "description": "Design looks light by light",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "requires": { "integrations": ["aidot_plus"] },
+  "permissions": {
+    "entities": ["light.*"],
+    "services": ["aidot_plus.set_pattern", "aidot_plus.save_look", "aidot_plus.apply_look", "aidot_plus.delete_look", "aidot_plus.set_layout"],
+    "websocket": ["aidot_plus/devices"]
+  }
+}
