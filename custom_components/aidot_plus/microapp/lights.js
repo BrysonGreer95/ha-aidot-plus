@@ -32,30 +32,38 @@ export const DIRECTIONS = [
 const STEP = Object.fromEntries(DIRECTIONS.map(([key, , step]) => [key, step]));
 
 /**
- * One point per visible light, walking the sections in wiring order. Hidden sections (bulbs
- * tucked out of sight) get no points but still take their light numbers, so `index` is the
- * light's position on the strand.
+ * One point per bulb, walking the sections in wiring order. `index` is the bulb's position on the
+ * strand. Tucked (hidden) bulbs get points too, marked `hidden`, so every bulb can be painted.
+ * Cord sections (an extension cord with no bulbs) only move the pen; `cords` holds their lines.
  */
 export function pointsFor(sections) {
   const points = [];
+  const cords = [];
   let x = 0;
   let y = 0;
   let index = 0;
   sections.forEach((section, s) => {
     const [dx, dy] = STEP[section.direction] || STEP.right;
+    if (section.cord) {
+      const from = { x, y };
+      x += dx * section.count;
+      y += dy * section.count;
+      cords.push([from, { x, y }]);
+      return;
+    }
     for (let i = 0; i < section.count; i++, index++) {
-      if (section.hidden) continue;
       x += dx;
       y += dy;
-      points.push({ x, y, section: s, index });
+      points.push({ x, y, section: s, index, hidden: !!section.hidden });
     }
   });
+  points.cords = cords;
   return points;
 }
 
-/** Per light on the strand: true unless it's in a hidden section. */
+/** Per bulb on the strand: true if fills and stripes should use it (not tucked away). */
 export function activeMask(sections) {
-  return sections.flatMap((s) => Array(s.count).fill(!s.hidden));
+  return sections.filter((s) => !s.cord).flatMap((s) => Array(s.count).fill(!s.hidden));
 }
 
 /** viewBox that fits the points with room for the dots. */
@@ -70,10 +78,11 @@ export function viewBoxFor(points, pad = 1.2) {
   return { x: minX, y: minY, w, h };
 }
 
-/** [start, end) light indexes of each section. */
+/** [start, end) bulb indexes of each section; null for a cord. */
 export function sectionRanges(sections) {
   let start = 0;
   return sections.map((s) => {
+    if (s.cord) return null;
     const range = [start, start + s.count];
     start += s.count;
     return range;
@@ -100,13 +109,16 @@ export function fromCss(css) {
   return m ? `${m[1].toLowerCase()}0000` : null;
 }
 
-/** Repeat `colors`, `width` lights each, over the lights `mask` allows; the rest are off. */
-export function stripes(colors, width, count, mask = null) {
+/**
+ * Repeat `colors`, `width` bulbs each, over the bulbs `mask` allows. Tucked bulbs keep their color
+ * from `prev` (or go off without one), so the stripes start at the first bulb anyone can see.
+ */
+export function stripes(colors, width, count, mask = null, prev = null) {
   const out = [];
   let seen = 0;
   for (let i = 0; i < count; i++) {
     if (mask && !mask[i]) {
-      out.push(OFF);
+      out.push(prev ? prev[i] || OFF : OFF);
       continue;
     }
     out.push(colors[Math.floor(seen / width) % colors.length]);
@@ -115,9 +127,9 @@ export function stripes(colors, width, count, mask = null) {
   return out;
 }
 
-/** Hidden lights forced off. */
-export function maskOff(pixels, mask) {
-  return pixels.map((p, i) => (mask[i] === false ? OFF : p));
+/** `color` on every bulb the mask allows; tucked bulbs keep theirs. */
+export function fillVisible(pixels, mask, color) {
+  return pixels.map((p, i) => (mask[i] === false ? p : color));
 }
 
 /** Pixels resized to `count` lights: extra lights are warm white, missing ones dropped. */
@@ -132,8 +144,10 @@ export function checkLayout(lights, sections) {
   if (!Number.isInteger(lights) || lights < 1) return "Enter how many lights are installed.";
   if (sections.some((s) => !s.name.trim())) return "Every section needs a name.";
   if (sections.some((s) => !Number.isInteger(s.count) || s.count < 1)) return "Every section needs at least one light.";
-  const total = sections.reduce((n, s) => n + s.count, 0);
-  if (sections.length && total !== lights) return `Sections add up to ${total} lights, not ${lights}.`;
-  if (sections.length && sections.every((s) => s.hidden)) return "At least one section has to be visible.";
+  if (sections.some((s) => s.cord && s.hidden)) return "A cord has no bulbs to hide.";
+  const bulbs = sections.filter((s) => !s.cord);
+  const total = bulbs.reduce((n, s) => n + s.count, 0);
+  if (sections.length && total !== lights) return `Sections add up to ${total} bulbs, not ${lights}.`;
+  if (sections.length && bulbs.every((s) => s.hidden)) return "At least one section needs bulbs you can see.";
   return null;
 }

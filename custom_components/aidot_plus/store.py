@@ -40,10 +40,19 @@ def clean_name(name: Any, limit: int = MAX_NAME) -> str:
 
 
 def check_sections(lights: int, sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Sections cover the lights in wiring order with no gaps. Hidden sections (bulbs tucked out
-    of sight) stay off and patterns skip them."""
+    """Sections cover the lights in wiring order. Hidden sections are bulbs tucked out of sight:
+    still lights you can paint, but repeating patterns skip them. Cord sections are a run with
+    no bulbs (an extension cord); their count is only how long to draw them."""
     if not sections:
-        return [{"name": "Roofline", "count": lights, "direction": "right", "hidden": False}]
+        return [
+            {
+                "name": "Roofline",
+                "count": lights,
+                "direction": "right",
+                "hidden": False,
+                "cord": False,
+            }
+        ]
     if len(sections) > MAX_SECTIONS:
         raise StoreError(f"Up to {MAX_SECTIONS} sections.")
     out = []
@@ -51,24 +60,30 @@ def check_sections(lights: int, sections: list[dict[str, Any]]) -> list[dict[str
         count = section.get("count")
         direction = section.get("direction", "right")
         hidden = section.get("hidden", False)
+        cord = section.get("cord", False)
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             raise StoreError("Each section needs at least one light.")
         if direction not in DIRECTIONS:
             raise StoreError(f"Section direction must be one of {', '.join(DIRECTIONS)}.")
-        if not isinstance(hidden, bool):
-            raise StoreError("Hidden must be true or false.")
+        if not isinstance(hidden, bool) or not isinstance(cord, bool):
+            raise StoreError("Hidden and cord must be true or false.")
+        if cord and hidden:
+            raise StoreError("A cord has no bulbs to hide.")
         out.append(
             {
                 "name": clean_name(section.get("name"), 30),
                 "count": count,
                 "direction": direction,
                 "hidden": hidden,
+                "cord": cord,
             }
         )
-    if all(s["hidden"] for s in out):
-        raise StoreError("At least one section has to be visible.")
-    if sum(s["count"] for s in out) != lights:
-        raise StoreError(f"Sections add up to {sum(s['count'] for s in out)} lights, not {lights}.")
+    bulbs = [s for s in out if not s["cord"]]
+    if not bulbs or all(s["hidden"] for s in bulbs):
+        raise StoreError("At least one section has to have visible bulbs.")
+    total = sum(s["count"] for s in bulbs)
+    if total != lights:
+        raise StoreError(f"Sections add up to {total} lights, not {lights}.")
     return out
 
 
@@ -106,14 +121,22 @@ class LookStore:
         return {"lights": default_lights, "sections": check_sections(default_lights, [])}
 
     def active(self, dev_id: str, bulb_count: int) -> list[bool]:
-        """Per light on the controller: True if it's installed and not in a hidden section."""
+        """Per light on the controller: True if repeating patterns should use it (installed and
+        not tucked out of sight)."""
         if not self.has_layout(dev_id):
             return [True] * bulb_count
         flags: list[bool] = []
         for section in self.layout(dev_id, bulb_count)["sections"]:
-            flags += [not section["hidden"]] * section["count"]
+            if not section.get("cord"):
+                flags += [not section["hidden"]] * section["count"]
         flags = flags[:bulb_count]
         return flags + [False] * (bulb_count - len(flags))
+
+    def installed(self, dev_id: str, bulb_count: int) -> int:
+        """How many lights are installed (the rest of the controller's strand gets off)."""
+        if not self.has_layout(dev_id):
+            return bulb_count
+        return min(self.layout(dev_id, bulb_count)["lights"], bulb_count)
 
     def has_layout(self, dev_id: str) -> bool:
         """Whether the layout was ever saved."""

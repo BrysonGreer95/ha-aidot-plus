@@ -49,7 +49,7 @@ Or `select.select_option` on `select.eave_lights_look`. Looks store one color pe
 
 ## Layout
 
-`aidot_plus.set_layout` records how many lights are installed and the run's sections in wiring order: which way each goes as you face the house (`right`, `left`, `up`, `down` or a diagonal), and whether its bulbs are hidden (tucked out of sight; they stay off and patterns skip them). Patterns and looks only light the installed lights. The Eave Lights app edits this under Edit roofline. The controller's own light count (the integration option, 72 for a 100 ft strand) is the most the layout can hold.
+`aidot_plus.set_layout` records how many lights are installed and the run's sections in wiring order: which way each goes as you face the house (`right`, `left`, `up`, `down` or a diagonal), its kind: bulbs, tucked bulbs (out of sight; still paintable, but repeating patterns skip them), or a cord (a stretch with no bulbs, drawn only). `set_pattern` with `exact: true` sets one color per bulb, tucked ones included; the Eave Lights app paints that way. Patterns and looks only light the installed lights. The Eave Lights app edits this under Edit roofline. The controller's own light count (the integration option, 72 for a 100 ft strand) is the most the layout can hold.
 
 ## Log in again
 

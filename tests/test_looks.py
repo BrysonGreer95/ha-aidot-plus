@@ -38,26 +38,33 @@ async def test_layout_limits_patterns_to_installed_lights(hass: HomeAssistant) -
     assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [RED, RED, RED, OFF]
 
 
-async def test_hidden_bulbs_stay_off_and_patterns_skip_them(hass: HomeAssistant) -> None:
-    """Bryson's run starts with bulbs tucked out of sight at the bottom left."""
+async def test_tucked_bulbs_cords_and_exact_patterns(hass: HomeAssistant) -> None:
+    """Bryson's run: tucked bulbs at the start, the bottom eave, a bare extension cord up the
+    corner, then the top eave back to the left. Every bulb stays paintable."""
     _, device_client, _ = await setup(hass)
     await call(
         hass,
         "set_layout",
         lights=4,
         sections=[
-            {"name": "Hidden start", "count": 1, "direction": "right", "hidden": True},
-            {"name": "Lower eave", "count": 2, "direction": "right"},
-            {"name": "Upper eave", "count": 1, "direction": "left"},
+            {"name": "Tucked start", "count": 1, "direction": "right", "hidden": True},
+            {"name": "Bottom eave", "count": 2, "direction": "right"},
+            {"name": "Corner cord", "count": 3, "direction": "up", "cord": True},
+            {"name": "Top eave", "count": 1, "direction": "left"},
         ],
     )
+    # A repeating pattern starts at the first visible bulb and leaves tucked ones off.
     await call(hass, "set_pattern", colors=["red", "warm_white"])
-    # The pattern starts at the first visible bulb.
     assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [OFF, RED, WARM, RED]
 
-    await call(hass, "save_look", name="All red", colors=["red", "red", "red", "red"])
-    await call(hass, "apply_look", name="All red")
-    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [OFF, RED, RED, RED]
+    # Exact: one color per bulb, tucked bulb included, nothing shifts.
+    await call(hass, "set_pattern", colors=["warm_white", "red", "red", "warm_white"], exact=True)
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [WARM, RED, RED, WARM]
+
+    # Looks keep the tucked bulb's color too.
+    await call(hass, "save_look", name="Mixed", colors=["red", "warm_white", "red", "red"])
+    await call(hass, "apply_look", name="Mixed")
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [RED, WARM, RED, RED]
 
 
 @pytest.mark.parametrize(
@@ -67,6 +74,11 @@ async def test_hidden_bulbs_stay_off_and_patterns_skip_them(hass: HomeAssistant)
         (9, [], "drives 4 lights"),
         (3, [{"name": " ", "count": 3}], "name is required"),
         (2, [{"name": "A", "count": 2, "hidden": True}], "visible"),
+        (
+            2,
+            [{"name": "A", "count": 2}, {"name": "C", "count": 2, "cord": True, "hidden": True}],
+            "no bulbs",
+        ),
     ],
 )
 async def test_bad_layouts_are_refused(hass: HomeAssistant, lights, sections, match) -> None:
@@ -117,7 +129,9 @@ async def test_save_apply_and_select_a_look(
     ]
     assert device["layout"] == {
         "lights": 4,
-        "sections": [{"name": "Roofline", "count": 4, "direction": "right", "hidden": False}],
+        "sections": [
+            {"name": "Roofline", "count": 4, "direction": "right", "hidden": False, "cord": False}
+        ],
     }
     assert device["layout_saved"] is False
 

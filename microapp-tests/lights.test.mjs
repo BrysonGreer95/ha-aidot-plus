@@ -1,39 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  OFF, WARM_WHITE, activeMask, checkLayout, fit, fromCss, maskOff, pointsFor, previewColor, sectionRanges, stripes, viewBoxFor,
+  OFF, WARM_WHITE, activeMask, checkLayout, fillVisible, fit, fromCss, pointsFor, previewColor, sectionRanges, stripes, viewBoxFor,
 } from "../custom_components/aidot_plus/microapp/lights.js";
 
-// Bryson's run: bulbs tucked at the bottom left, porch eave to the right, up the side,
-// then the upper eave back to the left.
+// Bryson's run: bulbs tucked at the bottom left, the bottom eave to the right, a bare extension
+// cord up the corner, the top eave back to the left, more tucked bulbs at the end.
 const HOUSE = [
-  { name: "Hidden start", count: 2, direction: "right", hidden: true },
-  { name: "Lower eave", count: 3, direction: "right" },
-  { name: "Right side", count: 2, direction: "up" },
-  { name: "Upper eave", count: 3, direction: "left" },
+  { name: "Tucked start", count: 2, direction: "right", hidden: true },
+  { name: "Bottom eave", count: 3, direction: "right" },
+  { name: "Corner cord", count: 3, direction: "up", cord: true },
+  { name: "Top eave", count: 3, direction: "left" },
+  { name: "Tucked end", count: 1, direction: "left", hidden: true },
 ];
 const PEAK = HOUSE;
 
-test("points walk the sections in wiring order and skip hidden bulbs", () => {
+test("every bulb gets a point; cords only move the pen", () => {
   const pts = pointsFor(HOUSE);
-  assert.equal(pts.length, 8);
-  assert.deepEqual(pts.map((p) => p.index), [2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual(pts.map((p) => p.section), [1, 1, 1, 2, 2, 3, 3, 3]);
-  assert.ok(pts[4].y < pts[2].y && pts[4].x === pts[2].x, "the side goes straight up");
-  assert.ok(pts[7].x < pts[5].x && pts[7].y === pts[5].y, "the upper eave runs back left");
+  assert.equal(pts.length, 9);
+  assert.deepEqual(pts.map((p) => p.index), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(pts.map((p) => p.hidden), [true, true, false, false, false, false, false, false, true]);
+  assert.equal(pts.cords.length, 1);
+  const lastBottom = pts[4];
+  const firstTop = pts[5];
+  assert.ok(firstTop.y === lastBottom.y - 3, "the top row sits a cord length above");
+  assert.ok(firstTop.x === lastBottom.x - 1, "and runs back to the left");
   const box = viewBoxFor(pts);
   assert.ok(box.w > 0 && box.h >= 2.4);
 });
 
-test("hidden bulbs are masked off and stripes skip them", () => {
+test("fills and stripes skip tucked bulbs but keep their colors", () => {
   const mask = activeMask(HOUSE);
+  assert.equal(mask.length, 9);
   assert.deepEqual(mask.slice(0, 3), [false, false, true]);
-  assert.deepEqual(maskOff(["a", "b", "c"], mask), [OFF, OFF, "c"]);
-  assert.deepEqual(stripes(["a", "b"], 1, 5, mask), [OFF, OFF, "a", "b", "a"]);
+  const prev = ["t", "t", "x", "x", "x", "x", "x", "x", "t"];
+  assert.deepEqual(fillVisible(prev, mask, "r"), ["t", "t", "r", "r", "r", "r", "r", "r", "t"]);
+  assert.deepEqual(stripes(["a", "b"], 1, 9, mask, prev), ["t", "t", "a", "b", "a", "b", "a", "b", "t"]);
+  assert.deepEqual(stripes(["a"], 1, 2, [false, true]), [OFF, "a"]);
 });
 
-test("section ranges", () => {
-  assert.deepEqual(sectionRanges(HOUSE), [[0, 2], [2, 5], [5, 7], [7, 10]]);
+test("section ranges skip cords", () => {
+  assert.deepEqual(sectionRanges(HOUSE), [[0, 2], [2, 5], null, [5, 8], [8, 9]]);
 });
 
 test("preview colors add the white channels and hide off", () => {
@@ -55,9 +62,10 @@ test("stripes and fit", () => {
 });
 
 test("layout checks", () => {
-  assert.equal(checkLayout(10, PEAK), null);
-  assert.match(checkLayout(7, PEAK), /add up to 10/);
-  assert.match(checkLayout(2, [{ name: "A", count: 2, direction: "right", hidden: true }]), /visible/);
+  assert.equal(checkLayout(9, PEAK), null);
+  assert.match(checkLayout(7, PEAK), /add up to 9 bulbs/);
+  assert.match(checkLayout(2, [{ name: "A", count: 2, direction: "right", hidden: true }]), /see/);
+  assert.match(checkLayout(2, [{ name: "A", count: 2, direction: "up", cord: true, hidden: true }]), /cord/);
   assert.match(checkLayout(0, []), /installed/);
   assert.match(checkLayout(2, [{ name: " ", count: 2, direction: "right" }]), /name/);
   assert.equal(checkLayout(5, []), null);

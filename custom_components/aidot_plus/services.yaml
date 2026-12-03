@@ -38,6 +38,10 @@ set_pattern:
           min: 1
           max: 255
           mode: box
+    exact:
+      default: false
+      selector:
+        boolean:
 relogin:
 save_look:
   fields:

@@ -54,6 +54,10 @@
         "bulb_count": {
           "name": "Light count",
           "description": "Overrides the light count set for the integration."
+        },
+        "exact": {
+          "name": "Exact",
+          "description": "One color per bulb in wiring order, tucked bulbs included, instead of repeating the colors over the visible bulbs."
         }
       }
     },
@@ -125,7 +129,7 @@
         },
         "sections": {
           "name": "Sections",
-          "description": "List of {name, count, direction, hidden}. Direction is how the run goes as seen from the street: right, left, up, down, up-right, down-right, up-left or down-left. Hidden sections (bulbs tucked out of sight) stay off. Counts must add up to the installed lights."
+          "description": "List of {name, count, direction, hidden, cord}. Direction is how the run goes as you face the house: right, left, up, down, up-right, down-right, up-left or down-left. Hidden: bulbs tucked out of sight; you can still paint them, but repeating patterns skip them. Cord: a run with no bulbs (an extension cord); its count is only how long to draw it. Bulb counts must add up to the installed lights."
         }
       }
     }

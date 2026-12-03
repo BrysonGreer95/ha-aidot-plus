@@ -9,7 +9,7 @@ import {
   WARM_WHITE,
   activeMask,
   checkLayout,
-  maskOff,
+  fillVisible,
   fit,
   fromCss,
   pointsFor,
@@ -92,7 +92,6 @@ async function openDevice() {
   state.mask = activeMask(d.layout.sections);
   state.pixels = fit(start.length ? start : [WARM_WHITE], d.layout.lights);
   if (!start.length) state.pixels.fill(WARM_WHITE);
-  state.pixels = maskOff(state.pixels, state.mask);
   state.brightness = draft?.brightness ?? current?.brightness_pct ?? 80;
   state.history = [];
   $("brightness").value = state.brightness;
@@ -104,7 +103,6 @@ async function openDevice() {
 }
 
 function changed({ send = true } = {}) {
-  state.pixels = maskOff(state.pixels, state.mask);
   paintDots();
   clearTimeout(draftTimer);
   const entity = state.device.entity_id;
@@ -122,6 +120,7 @@ async function sendLive() {
       entity_id: state.device.entity_id,
       colors: state.pixels,
       brightness_pct: state.brightness,
+      exact: true,
     });
     setStatus("On the house", "ok");
   } catch (err) {
@@ -151,28 +150,50 @@ function renderRoof() {
   svg.style.setProperty("--ratio", `${box.w.toFixed(2)} / ${box.h.toFixed(2)}`);
   svg.replaceChildren();
 
-  const line = document.createElementNS(SVG, "polyline");
-  line.setAttribute("class", "roof-line");
-  line.setAttribute("points", state.points.map((p) => `${p.x},${p.y}`).join(" "));
-  svg.append(line);
+  // One line per run of bulbs; cords are dashed with no bulbs on them.
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const line = document.createElementNS(SVG, "polyline");
+      line.setAttribute("class", "roof-line");
+      line.setAttribute("points", run.map((p) => `${p.x},${p.y}`).join(" "));
+      svg.append(line);
+    }
+    run = [];
+  };
+  let lastSection = -1;
+  for (const p of state.points) {
+    if (lastSection >= 0 && sections.slice(lastSection + 1, p.section).some((s) => s.cord)) flush();
+    run.push(p);
+    lastSection = p.section;
+  }
+  flush();
+  for (const [a, b] of state.points.cords) {
+    const cord = document.createElementNS(SVG, "line");
+    cord.setAttribute("class", "cord-line");
+    for (const [k, v] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) cord.setAttribute(k, v);
+    svg.append(cord);
+  }
 
   state.points.forEach((p) => {
     const dot = document.createElementNS(SVG, "circle");
     dot.setAttribute("cx", p.x);
     dot.setAttribute("cy", p.y);
-    dot.setAttribute("r", 0.36);
+    dot.setAttribute("r", p.hidden ? 0.3 : 0.36);
     dot.dataset.i = p.index;
+    if (p.hidden) dot.dataset.tucked = "1";
     svg.append(dot);
   });
 
   const ranges = sectionRanges(sections);
   $("sections").replaceChildren(
-    ...sections.map((s, i) =>
-      el("button", {
+    ...sections.flatMap((s, i) =>
+      s.cord
+        ? []
+        : el("button", {
         type: "button",
         class: `section-chip ${s.hidden ? "is-hidden" : ""}`,
-        text: s.hidden ? `${s.name} · ${s.count} hidden, off` : `${s.name} · ${s.count}`,
-        disabled: s.hidden,
+        text: s.hidden ? `${s.name} · ${s.count} tucked` : `${s.name} · ${s.count}`,
         onclick: () => {
           remember();
           state.pixels.fill(state.color, ranges[i][0], ranges[i][1]);
@@ -199,7 +220,7 @@ function paintDots() {
   for (const dot of $("roof").querySelectorAll("circle")) {
     const hex = state.pixels[Number(dot.dataset.i)] || OFF;
     const fill = previewColor(hex);
-    dot.setAttribute("class", fill ? "light" : "light is-off");
+    dot.setAttribute("class", `light${fill ? "" : " is-off"}${dot.dataset.tucked ? " is-tucked" : ""}`);
     dot.style.setProperty("--c", fill || "transparent");
   }
 }
@@ -322,9 +343,10 @@ function setupTools() {
       for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-checked", String(b === button));
     });
   }
+  // Fill all and stripes cover the bulbs you can see; tucked bulbs keep their color.
   $("fill-all").addEventListener("click", () => {
     remember();
-    state.pixels.fill(state.color);
+    state.pixels = fillVisible(state.pixels, state.mask, state.color);
     changed();
   });
   $("undo").addEventListener("click", () => {
@@ -346,7 +368,7 @@ function setupTools() {
   $("stripe-apply").addEventListener("click", () => {
     const width = Math.max(1, Math.min(20, Number($("stripe-width").value) || 1));
     remember();
-    state.pixels = stripes(state.stripe, width, state.pixels.length, state.mask);
+    state.pixels = stripes(state.stripe, width, state.pixels.length, state.mask, state.pixels);
     changed();
   });
   $("brightness").addEventListener("input", (event) => {
@@ -395,7 +417,7 @@ function renderLooks() {
       ]);
       open.addEventListener("click", async () => {
         remember();
-        state.pixels = maskOff(fit(look.pixels, d.layout.lights), state.mask);
+        state.pixels = fit(look.pixels, d.layout.lights);
         if (look.brightness_pct) {
           state.brightness = look.brightness_pct;
           $("brightness").value = state.brightness;
@@ -464,12 +486,20 @@ function sectionRow(section) {
     { "aria-label": "Direction", class: "s-dir" },
     DIRECTIONS.map(([v, t]) => el("option", { value: v, text: t, selected: v === section.direction })),
   );
-  const hidden = el("input", { type: "checkbox", class: "s-hidden", checked: !!section.hidden });
+  const kind = el(
+    "select",
+    { "aria-label": "Kind", class: "s-kind" },
+    [
+      ["bulbs", "Bulbs"],
+      ["tucked", "Tucked bulbs"],
+      ["cord", "Cord, no bulbs"],
+    ].map(([v, t]) => el("option", { value: v, text: t, selected: v === (section.cord ? "cord" : section.hidden ? "tucked" : "bulbs") })),
+  );
   return el("li", { class: "section-row" }, [
     el("input", { type: "text", value: section.name, maxlength: "30", "aria-label": "Section name", class: "s-name" }),
-    el("input", { type: "number", min: "1", value: String(section.count), inputmode: "numeric", "aria-label": "Lights", class: "s-count" }),
+    el("input", { type: "number", min: "1", value: String(section.count), inputmode: "numeric", "aria-label": "Bulbs, or cord length in bulbs", class: "s-count" }),
     direction,
-    el("label", { class: "s-hide", title: "Bulbs tucked out of sight stay off" }, [hidden, el("span", { text: "Hidden" })]),
+    kind,
     el("button", { type: "button", class: "btn icon", "aria-label": "Remove section", text: "×", onclick: (e) => e.currentTarget.closest("li").remove() }),
   ]);
 }
@@ -487,7 +517,7 @@ function setupLayout() {
   $("layout-cancel").addEventListener("click", () => dialog.close());
   $("section-add").addEventListener("click", () => {
     const n = $("section-list").children.length + 1;
-    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, direction: "right", hidden: false }));
+    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, direction: "right", hidden: false, cord: false }));
   });
   $("layout-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -496,7 +526,8 @@ function setupLayout() {
       name: li.querySelector(".s-name").value.trim(),
       count: Number(li.querySelector(".s-count").value),
       direction: li.querySelector(".s-dir").value,
-      hidden: li.querySelector(".s-hidden").checked,
+      hidden: li.querySelector(".s-kind").value === "tucked",
+      cord: li.querySelector(".s-kind").value === "cord",
     }));
     const problem = checkLayout(lights, sections);
     if (problem) {

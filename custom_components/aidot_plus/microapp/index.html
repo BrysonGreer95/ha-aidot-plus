@@ -35,8 +35,8 @@
         <div class="pane-head">
           <h2 id="color-h">Color</h2>
           <div class="seg" role="radiogroup" aria-label="Brush">
-            <button type="button" role="radio" data-mode="paint" aria-checked="true">Paint</button>
-            <button type="button" role="radio" data-mode="section" aria-checked="false">Section</button>
+            <button type="button" role="radio" data-mode="paint" aria-checked="true">Bulb</button>
+            <button type="button" role="radio" data-mode="section" aria-checked="false">Segment</button>
           </div>
         </div>
         <div id="palette" class="palette" role="radiogroup" aria-label="Colors"></div>
@@ -84,8 +84,8 @@
     <dialog id="layout" class="sheet" aria-labelledby="layout-h">
       <form method="dialog" id="layout-form">
         <h2 id="layout-h">Roofline</h2>
-        <p class="hint">List the sections in wiring order, starting at the controller. Direction is how the run goes as you face the house. Mark bulbs tucked out of sight as hidden; they stay off.</p>
-        <label class="count">Installed lights
+        <p class="hint">List the sections in wiring order, starting at the controller. Direction is how the run goes as you face the house. Tucked bulbs are out of sight: you can still paint them, but Fill all and Stripes skip them. A cord is a stretch with no bulbs; its number is how long to draw it.</p>
+        <label class="count">Installed bulbs
           <input id="lights" type="number" min="1" inputmode="numeric" required />
         </label>
         <ol id="section-list" class="section-list"></ol>

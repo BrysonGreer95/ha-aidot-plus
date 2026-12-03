@@ -212,6 +212,19 @@ h2 {
   transition: fill 0.12s;
 }
 
+.cord-line {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 0.1;
+  stroke-dasharray: 0.25 0.2;
+  stroke-linecap: round;
+}
+
+.light.is-tucked {
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 0.07;
+  stroke-dasharray: 0.12 0.08;
+}
+
 .light.is-off {
   fill: rgba(255, 255, 255, 0.06);
   stroke: rgba(255, 255, 255, 0.3);
@@ -538,7 +551,7 @@ h2 {
 /* ---- layout sheet ---- */
 
 .sheet {
-  width: min(640px, calc(100vw - 24px));
+  width: min(680px, calc(100vw - 24px));
   max-height: calc(100vh - 32px);
   padding: 20px;
   border: 0;
@@ -569,24 +582,9 @@ h2 {
 
 .section-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 148px auto 48px;
+  grid-template-columns: minmax(0, 1fr) 72px 148px 160px 48px;
   align-items: center;
   gap: 8px;
-}
-
-.s-hide {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.s-hide input {
-  width: 22px;
-  height: 22px;
-  accent-color: var(--accent);
 }
 
 .section-chip.is-hidden {
@@ -634,7 +632,7 @@ h2 {
     grid-row: 2;
   }
 
-  .section-row .s-hide {
+  .section-row .s-kind {
     grid-column: 2 / 4;
     grid-row: 2;
   }

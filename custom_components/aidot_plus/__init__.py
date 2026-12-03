@@ -67,6 +67,7 @@ SET_PATTERN_SCHEMA = vol.Schema(
         vol.Optional(ATTR_OFFSET, default=0): vol.Coerce(int),
         vol.Optional(ATTR_BRIGHTNESS_PCT): BRIGHTNESS,
         vol.Optional(CONF_BULB_COUNT): COUNT,
+        vol.Optional("exact", default=False): cv.boolean,
     }
 )
 SAVE_LOOK_SCHEMA = vol.Schema(
@@ -91,6 +92,7 @@ SET_LAYOUT_SCHEMA = vol.Schema(
                     vol.Required("count"): COUNT,
                     vol.Optional("direction", default="right"): vol.In(DIRECTIONS),
                     vol.Optional("hidden", default=False): cv.boolean,
+                    vol.Optional("cord", default=False): cv.boolean,
                 }
             )
         ],
@@ -174,12 +176,17 @@ class AidotPlus:
     ) -> None:
         """Send a canvas to one light and update its state in Home Assistant.
 
-        ``exact`` sends one color per physical light as given; otherwise the colors
-        repeat over the active lights.
+        ``exact`` sends one color per physical light as given (every installed bulb,
+        tucked ones included; missing colors and uninstalled lights are off). Otherwise
+        the colors repeat over the visible bulbs and the rest are off.
         """
         device_coordinator, device_client = self.device_for(entity_id)
         dev_id = self.entity_for(entity_id).unique_id
         count = bulb_count or self.bulb_count
+        if exact:
+            installed = self.store.installed(dev_id, count)
+            off = (0, 0, 0, 0, 0)
+            pixels = [pixels[i] if i < len(pixels) and i < installed else off for i in range(count)]
         try:
             canvas = build_canvas(
                 pixels,
@@ -255,6 +262,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 offset=call.data[ATTR_OFFSET],
                 brightness_pct=call.data.get(ATTR_BRIGHTNESS_PCT),
                 bulb_count=call.data.get(CONF_BULB_COUNT),
+                exact=call.data["exact"],
             )
 
     async def save_look(call: ServiceCall) -> None:
@@ -273,17 +281,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         look = plus.store.look(dev_id, call.data[ATTR_NAME])
         if look is None:
             raise ServiceValidationError(f"No look named {call.data[ATTR_NAME]}.")
-        # Looks hold one color per physical light. Send them exactly: hidden and
-        # uninstalled lights go off, and a look saved for fewer lights doesn't repeat.
-        pixels = _pixels(look["pixels"])
-        active = plus.store.active(dev_id, plus.bulb_count)
-        exact = [
-            pixels[i] if i < len(pixels) and active[i] else (0, 0, 0, 0, 0)
-            for i in range(plus.bulb_count)
-        ]
+        # Looks hold one color per physical light, tucked bulbs included. Send them exactly:
+        # a look saved for fewer lights leaves the rest off instead of repeating.
         await plus.async_send(
             entity_id,
-            exact,
+            _pixels(look["pixels"]),
             brightness_pct=look.get("brightness_pct"),
             look=look["name"],
             exact=True,
