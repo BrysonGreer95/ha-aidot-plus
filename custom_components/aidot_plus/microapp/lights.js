@@ -42,6 +42,7 @@ export function pointsFor(sections) {
   let x = 0;
   let y = 0;
   let index = 0;
+  let afterCord = false;
   sections.forEach((section, s) => {
     const [dx, dy] = STEP[section.direction] || STEP.right;
     if (section.cord) {
@@ -49,7 +50,14 @@ export function pointsFor(sections) {
       x += dx * section.count;
       y += dy * section.count;
       cords.push([from, { x, y }]);
+      afterCord = true;
       return;
+    }
+    // A cord ends where the next bulb hangs, so rows joined by a cord line up.
+    if (afterCord) {
+      x -= dx;
+      y -= dy;
+      afterCord = false;
     }
     for (let i = 0; i < section.count; i++, index++) {
       x += dx;

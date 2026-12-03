@@ -11,36 +11,37 @@ const HOUSE = [
   { name: "Bottom eave", count: 3, direction: "right" },
   { name: "Corner cord", count: 3, direction: "up", cord: true },
   { name: "Top eave", count: 3, direction: "left" },
-  { name: "Tucked end", count: 1, direction: "left", hidden: true },
+  { name: "Tucked end", count: 2, direction: "left", hidden: true },
 ];
 const PEAK = HOUSE;
 
 test("every bulb gets a point; cords only move the pen", () => {
   const pts = pointsFor(HOUSE);
-  assert.equal(pts.length, 9);
-  assert.deepEqual(pts.map((p) => p.index), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(pts.map((p) => p.hidden), [true, true, false, false, false, false, false, false, true]);
+  assert.equal(pts.length, 10);
+  assert.deepEqual(pts.map((p) => p.index), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(pts.map((p) => p.hidden), [true, true, false, false, false, false, false, false, true, true]);
   assert.equal(pts.cords.length, 1);
   const lastBottom = pts[4];
   const firstTop = pts[5];
   assert.ok(firstTop.y === lastBottom.y - 3, "the top row sits a cord length above");
-  assert.ok(firstTop.x === lastBottom.x - 1, "and runs back to the left");
+  assert.equal(firstTop.x, lastBottom.x, "the rows line up at the corner");
+  assert.equal(pts[9].x, pts[0].x, "and at the far end, since both rows have the same bulbs");
   const box = viewBoxFor(pts);
   assert.ok(box.w > 0 && box.h >= 2.4);
 });
 
 test("fills and stripes skip tucked bulbs but keep their colors", () => {
   const mask = activeMask(HOUSE);
-  assert.equal(mask.length, 9);
+  assert.equal(mask.length, 10);
   assert.deepEqual(mask.slice(0, 3), [false, false, true]);
-  const prev = ["t", "t", "x", "x", "x", "x", "x", "x", "t"];
-  assert.deepEqual(fillVisible(prev, mask, "r"), ["t", "t", "r", "r", "r", "r", "r", "r", "t"]);
-  assert.deepEqual(stripes(["a", "b"], 1, 9, mask, prev), ["t", "t", "a", "b", "a", "b", "a", "b", "t"]);
+  const prev = ["t", "t", "x", "x", "x", "x", "x", "x", "t", "t"];
+  assert.deepEqual(fillVisible(prev, mask, "r"), ["t", "t", "r", "r", "r", "r", "r", "r", "t", "t"]);
+  assert.deepEqual(stripes(["a", "b"], 1, 10, mask, prev), ["t", "t", "a", "b", "a", "b", "a", "b", "t", "t"]);
   assert.deepEqual(stripes(["a"], 1, 2, [false, true]), [OFF, "a"]);
 });
 
 test("section ranges skip cords", () => {
-  assert.deepEqual(sectionRanges(HOUSE), [[0, 2], [2, 5], null, [5, 8], [8, 9]]);
+  assert.deepEqual(sectionRanges(HOUSE), [[0, 2], [2, 5], null, [5, 8], [8, 10]]);
 });
 
 test("preview colors add the white channels and hide off", () => {
@@ -62,8 +63,8 @@ test("stripes and fit", () => {
 });
 
 test("layout checks", () => {
-  assert.equal(checkLayout(9, PEAK), null);
-  assert.match(checkLayout(7, PEAK), /add up to 9 bulbs/);
+  assert.equal(checkLayout(10, PEAK), null);
+  assert.match(checkLayout(7, PEAK), /add up to 10 bulbs/);
   assert.match(checkLayout(2, [{ name: "A", count: 2, direction: "right", hidden: true }]), /see/);
   assert.match(checkLayout(2, [{ name: "A", count: 2, direction: "up", cord: true, hidden: true }]), /cord/);
   assert.match(checkLayout(0, []), /installed/);
