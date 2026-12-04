@@ -24,6 +24,10 @@ const SVG = "http://www.w3.org/2000/svg";
 const LIVE_DELAY = 250;
 const DRAFT_DELAY = 1000;
 const HISTORY = 30;
+// Below this many screen pixels per light, the fitted roofline offers a zoom that scrolls instead.
+const ZOOM_BELOW = 22;
+// A touch paints the nearest light within this many screen pixels.
+const REACH = 18;
 
 const state = {
   app: null,
@@ -38,15 +42,15 @@ const state = {
   stripe: [],
   points: [],
   mask: [],
+  zoomed: false,
 };
 
 let liveTimer;
 let draftTimer;
 
 function setStatus(text, tone = "") {
-  const el = $("status");
-  el.textContent = text;
-  el.dataset.tone = tone;
+  $("status-text").textContent = text;
+  $("status").dataset.tone = tone;
 }
 
 function el(tag, attrs = {}, children = []) {
@@ -98,6 +102,7 @@ async function openDevice() {
   $("brightness-out").textContent = `${state.brightness}%`;
   renderRoof();
   renderLooks();
+  renderShows();
   updateUndo();
   setStatus(d.online ? `${d.layout.lights} lights` : `${d.name} is offline`, d.online ? "" : "warn");
 }
@@ -145,6 +150,13 @@ function renderRoof() {
   const sections = state.device.layout.sections;
   state.points = pointsFor(sections);
   const box = viewBoxFor(state.points);
+  // A single row would be a sliver; give the night sky some height and keep the lights centered.
+  const minH = box.w / 7;
+  if (box.h < minH) {
+    box.y -= (minH - box.h) / 2;
+    box.h = minH;
+  }
+  state.box = box;
   svg.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
   svg.style.setProperty("--units", box.w.toFixed(2));
   svg.style.setProperty("--ratio", `${box.w.toFixed(2)} / ${box.h.toFixed(2)}`);
@@ -193,7 +205,8 @@ function renderRoof() {
         : el("button", {
         type: "button",
         class: `section-chip ${s.hidden ? "is-hidden" : ""}`,
-        text: s.hidden ? `${s.name} · ${s.count} tucked` : `${s.name} · ${s.count}`,
+        text: `${s.name} · ${s.count}`,
+        title: s.hidden ? "Tucked out of sight" : undefined,
         onclick: () => {
           remember();
           state.pixels.fill(state.color, ranges[i][0], ranges[i][1]);
@@ -203,8 +216,22 @@ function renderRoof() {
     ),
   );
   paintDots();
+  fitRoof();
+}
+
+/** Fit the whole roofline on screen; offer a zoom when that makes the lights too small to tap. */
+function fitRoof() {
+  const svg = $("roof");
+  const wrap = $("roof-scroll");
+  const perLight = wrap.clientWidth / state.box.w;
+  const zoomable = perLight > 0 && perLight < ZOOM_BELOW;
+  if (!zoomable) state.zoomed = false;
+  $("zoom").hidden = !zoomable;
+  $("zoom").setAttribute("aria-pressed", String(state.zoomed));
+  $("zoom").setAttribute("aria-label", state.zoomed ? "Show the whole roofline" : "Zoom in on the lights");
+  svg.classList.toggle("is-zoomed", state.zoomed);
   requestAnimationFrame(() => {
-    svg.classList.toggle("is-scrolling", $("roof-scroll").scrollWidth > $("roof-scroll").clientWidth + 1);
+    svg.classList.toggle("is-scrolling", wrap.scrollWidth > wrap.clientWidth + 1);
     edges();
   });
 }
@@ -230,8 +257,9 @@ function lightAt(event) {
   const matrix = svg.getScreenCTM();
   if (!matrix) return -1;
   const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  const perUnit = svg.getBoundingClientRect().width / state.box.w;
   let best = null;
-  let bestDist = 0.75 ** 2;
+  let bestDist = Math.max(0.75, REACH / perUnit) ** 2;
   for (const p of state.points) {
     const d = (p.x - pt.x) ** 2 + (p.y - pt.y) ** 2;
     if (d < bestDist) {
@@ -246,6 +274,10 @@ function setupPainting() {
   const svg = $("roof");
   $("roof-scroll").addEventListener("scroll", edges, { passive: true });
   window.addEventListener("resize", () => state.device && renderRoof());
+  $("zoom").addEventListener("click", () => {
+    state.zoomed = !state.zoomed;
+    fitRoof();
+  });
   let painting = false;
 
   const paint = (event, first) => {
@@ -264,7 +296,7 @@ function setupPainting() {
     changed();
   };
 
-  // When the roofline scrolls (phones), a swipe scrolls and a tap paints one light.
+  // When the roofline is zoomed and scrolls, a swipe scrolls and a tap paints one light.
   // Otherwise, dragging paints every light it crosses.
   let tapStart = null;
   const scrolling = () => svg.classList.contains("is-scrolling");
@@ -445,6 +477,63 @@ async function act(run, done) {
 async function refresh() {
   if (!(await loadDevices())) return;
   renderLooks();
+  renderShows();
+}
+
+// ---- shows ------------------------------------------------------------------
+
+let showTimer;
+
+function renderShows() {
+  const d = state.device;
+  const shows = d.shows || [];
+  $("shows").replaceChildren(
+    ...shows.map((show) => {
+      const on = d.show === show.key;
+      const button = el("button", { type: "button", class: "look-open" }, [
+        el("span", { class: "look-name", text: show.title }),
+        el("span", { class: "show-sub", text: on ? "Playing · Stop" : "Play with the song" }),
+      ]);
+      button.addEventListener("click", () => (on ? stopShow() : playShow(show)));
+      return el("li", { class: `look show-row ${on ? "is-current" : ""}` }, [button]);
+    }),
+  );
+  // A show ends on its own when the song does; check back while one plays.
+  clearInterval(showTimer);
+  if (d.show) showTimer = setInterval(() => refresh().catch(() => {}), 5000);
+}
+
+async function playShow(show) {
+  const data = { entity_id: state.device.entity_id, show: show.key, delay: Number($("delay").value) || 0 };
+  if ($("speaker").value) data.media_player = $("speaker").value;
+  await act(() => state.app.callService("aidot_plus", "play_show", data), `${show.title} is playing`);
+}
+
+async function stopShow() {
+  await act(() => state.app.callService("aidot_plus", "stop_show", { entity_id: state.device.entity_id }), "Show stopped");
+}
+
+async function loadSpeakers() {
+  const picker = $("speaker");
+  const states = await state.app.getStates().catch(() => []);
+  const speakers = states
+    .filter((s) => s.entity_id.startsWith("media_player.") && s.state !== "unavailable")
+    .sort((a, b) => name(a).localeCompare(name(b)));
+  picker.replaceChildren(
+    el("option", { value: "", text: "No music" }),
+    ...speakers.map((s) => el("option", { value: s.entity_id, text: name(s) })),
+  );
+  const saved = await state.app.storage.get("speaker").catch(() => null);
+  const fallback = speakers.find((s) => /echo/i.test(s.entity_id));
+  picker.value = [saved, fallback?.entity_id].find((id) => id && speakers.some((s) => s.entity_id === id)) || "";
+  const delay = await state.app.storage.get("delay").catch(() => null);
+  if (typeof delay === "number") $("delay").value = delay;
+  picker.addEventListener("change", () => state.app.storage.set("speaker", picker.value).catch(() => {}));
+  $("delay").addEventListener("change", () => state.app.storage.set("delay", Number($("delay").value) || 0).catch(() => {}));
+}
+
+function name(s) {
+  return String(s.attributes?.friendly_name || s.entity_id);
 }
 
 function setupLooks() {
@@ -565,6 +654,7 @@ async function start() {
   setupLooks();
   setupLayout();
   try {
+    await loadSpeakers();
     if (await loadDevices()) await openDevice();
   } catch (err) {
     setStatus(err.message, "warn");

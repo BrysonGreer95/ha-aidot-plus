@@ -81,21 +81,40 @@ h2 {
 }
 
 .status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   margin: 0;
   color: var(--muted);
   font-size: 15px;
   font-weight: 600;
+}
+
+.status span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.status[data-tone="ok"] {
-  color: var(--accent);
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.status[data-tone="ok"] .status-dot {
+  background: #34a853;
 }
 
 .status[data-tone="warn"] {
   color: #b3402e;
+}
+
+.status[data-tone="warn"] .status-dot {
+  background: #d9503c;
 }
 
 .live {
@@ -151,6 +170,7 @@ h2 {
 /* ---- roofline ---- */
 
 .stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -181,15 +201,64 @@ h2 {
   mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
 }
 
-/* Each light gets at least 24px, so on a phone the roofline scrolls sideways instead of shrinking
-   the lights below a fingertip. */
+/* The whole roofline fits on screen and a drag paints every light it crosses. Zoomed, each light
+   gets 24px and the roofline scrolls sideways, for tapping single lights on a phone. */
 .roof {
   display: block;
-  width: max(100%, calc(var(--units, 30) * 24px));
-  aspect-ratio: var(--ratio, 4);
-  max-height: clamp(130px, 30vh, 250px);
+  width: 100%;
+  aspect-ratio: var(--ratio, 7);
+  max-height: 40vh;
   touch-action: none;
   cursor: crosshair;
+}
+
+.roof.is-zoomed {
+  width: calc(var(--units, 30) * 24px);
+  max-height: none;
+}
+
+.stage-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.zoom {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef1f6;
+  cursor: pointer;
+}
+
+.zoom svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.zoom[aria-pressed="true"] {
+  background: #eef1f6;
+  color: var(--night);
+}
+
+.zoom[aria-pressed="true"] path:last-child {
+  display: none;
+}
+
+.zoom:focus-visible {
+  outline: 3px solid #eef1f6;
+  outline-offset: 2px;
 }
 
 .roof.is-scrolling {
@@ -206,9 +275,8 @@ h2 {
 
 .light {
   fill: var(--c);
-  stroke: rgba(255, 255, 255, 0.55);
-  stroke-width: 0.05;
-  filter: drop-shadow(0 0 0.35px var(--c));
+  stroke: none;
+  filter: drop-shadow(0 0 0.45px var(--c)) drop-shadow(0 0 1.1px var(--c));
   transition: fill 0.12s;
 }
 
@@ -220,9 +288,8 @@ h2 {
 }
 
 .light.is-tucked {
-  stroke: rgba(255, 255, 255, 0.85);
-  stroke-width: 0.07;
-  stroke-dasharray: 0.12 0.08;
+  opacity: 0.45;
+  filter: none;
 }
 
 .light.is-off {
@@ -230,6 +297,12 @@ h2 {
   stroke: rgba(255, 255, 255, 0.3);
   stroke-dasharray: 0.12 0.1;
   filter: none;
+}
+
+.light.is-off.is-tucked {
+  fill: rgba(255, 255, 255, 0.14);
+  stroke: none;
+  opacity: 1;
 }
 
 .sections {
@@ -240,12 +313,12 @@ h2 {
 
 .section-chip {
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.08);
   color: #eef1f6;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -351,7 +424,7 @@ h2 {
 
 .palette {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
   gap: 8px;
 }
 
@@ -359,7 +432,7 @@ h2 {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  min-width: 48px;
+  min-width: 42px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
@@ -548,6 +621,54 @@ h2 {
   box-shadow: none;
 }
 
+/* ---- shows ---- */
+
+.show-row .look-open {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.show-sub {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.show-row.is-current .show-sub {
+  color: var(--ink);
+}
+
+.show-opts {
+  align-items: flex-end;
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field.narrow {
+  flex: 0 0 96px;
+}
+
+.field select,
+.field input {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+}
+
 /* ---- layout sheet ---- */
 
 .sheet {
@@ -606,7 +727,9 @@ h2 {
 
 @media (max-width: 700px) {
   .app {
-    padding: 0 0 calc(var(--ma-inset-bottom, 0px) + 16px);
+    gap: 12px;
+    padding: 4px max(16px, var(--ma-inset-right, 0px)) calc(var(--ma-inset-bottom, 0px) + 16px)
+      max(16px, var(--ma-inset-left, 0px));
   }
 
   .top {

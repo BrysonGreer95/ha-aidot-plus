@@ -132,6 +132,42 @@
           "description": "List of {name, count, direction, hidden, cord}. Direction is how the run goes as you face the house: right, left, up, down, up-right, down-right, up-left or down-left. Hidden: bulbs tucked out of sight; you can still paint them, but repeating patterns skip them. Cord: a run with no bulbs (an extension cord); its count is only how long to draw it. Bulb counts must add up to the installed lights."
         }
       }
+    },
+    "play_show": {
+      "name": "Play show",
+      "description": "Plays a light show along with its song. Anything else sent to the light stops it.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "show": {
+          "name": "Show",
+          "description": "Which show."
+        },
+        "media_player": {
+          "name": "Speaker",
+          "description": "Plays the song. Leave empty to run the lights alone."
+        },
+        "delay": {
+          "name": "Delay",
+          "description": "Seconds the lights wait after the song starts. Raise it if the lights run ahead of the music."
+        },
+        "bpm": {
+          "name": "Tempo",
+          "description": "Beats per minute, if the song plays at a different speed than the show expects."
+        }
+      }
+    },
+    "stop_show": {
+      "name": "Stop show",
+      "description": "Stops the show and its song, and puts back the look from before.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        }
+      }
     }
   },
   "entity": {

@@ -13,6 +13,7 @@ Goal: custom looks on the Linkind eave lights, run from Home Assistant, over the
 | Repo setup | `verify`, Gemini audit, PR template, push hook, ruleset file. |
 | Looks and layout | `save_look`, `apply_look`, `delete_look`, `set_layout`, `aidot_plus/devices`, Look selector per light. |
 | Eave Lights micro app | Paint light by light, sections, stripes, brightness, live preview, saved looks, roofline editor. Runs in any Micro Apps host. |
+| First song show (Dec 3) | `play_show` / `stop_show` with Jingle Bells: beat-timed frames, waits for each send, skips late frames, starts the song, restores the look after. Shows section in the app. |
 
 ## Next
 
@@ -24,7 +25,7 @@ Goal: custom looks on the Linkind eave lights, run from Home Assistant, over the
 | 4 | Roofline zones in the app: done (Edit roofline). Next: patterns and animations that target a section | Story 3 |
 | 5 | Holiday looks: design them in the app, pick them with the Look selector from `script.light_scenes` | Story 1 |
 | 6 | Built-in effects over the LAN: check whether `runLScript` works locally, then drop the cloud for effects | Spike |
-| 7 | Song light shows: a timed sequence of patterns that plays with a song (not live beat detection). Design in xLights (open source), export the sequence, `aidot_plus.play_show` plays it while HA starts the song on an Echo, with an adjustable start offset | Speed test results, story 3 |
+| 7 | More song shows, and xLights import for custom ones. First show (Jingle Bells) is done: a timed sequence of patterns that plays with a song (not live beat detection). Design in xLights (open source), export the sequence, `aidot_plus.play_show` plays it while HA starts the song on an Echo, with an adjustable start offset | Speed test results, story 3 |
 | 8 | Upstream `colorSync` and the re-login fix to python-aidot / HA core, then retire what lands | Stories 1-3 stable |
 
 ## Constraints

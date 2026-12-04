@@ -25,13 +25,17 @@ import voluptuous as vol
 from .auth import LoginKeeper
 from .const import (
     AIDOT_DOMAIN,
+    ATTR_BPM,
     ATTR_BRIGHTNESS_PCT,
     ATTR_COLORS,
+    ATTR_DELAY,
     ATTR_LIGHTS,
+    ATTR_MEDIA_PLAYER,
     ATTR_NAME,
     ATTR_OFFSET,
     ATTR_REPEAT,
     ATTR_SECTIONS,
+    ATTR_SHOW,
     CANVAS_EFFECT_MODE,
     CONF_BULB_COUNT,
     DEFAULT_BULB_COUNT,
@@ -39,13 +43,17 @@ from .const import (
     NOISY_LOGGERS,
     SERVICE_APPLY_LOOK,
     SERVICE_DELETE_LOOK,
+    SERVICE_PLAY_SHOW,
     SERVICE_RELOGIN,
     SERVICE_SAVE_LOOK,
     SERVICE_SET_LAYOUT,
     SERVICE_SET_PATTERN,
+    SERVICE_STOP_SHOW,
     WS_DEVICES,
 )
 from .pattern import MAX_BULBS, PatternError, build_canvas, parse_color, to_hex
+from .show import SHOWS
+from .showrunner import ShowRun, ShowRunner
 from .store import DIRECTIONS, LookStore, StoreError
 
 _LOGGER = logging.getLogger(__name__)
@@ -99,6 +107,17 @@ SET_LAYOUT_SCHEMA = vol.Schema(
     }
 )
 
+PLAY_SHOW_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Required(ATTR_SHOW): vol.In(SHOWS),
+        vol.Optional(ATTR_MEDIA_PLAYER): cv.entity_id,
+        vol.Optional(ATTR_DELAY, default=0): vol.All(vol.Coerce(float), vol.Range(min=-5, max=10)),
+        vol.Optional(ATTR_BPM): vol.All(vol.Coerce(float), vol.Range(min=40, max=240)),
+    }
+)
+STOP_SHOW_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
+
 Pixel = tuple[int, int, int, int, int]
 
 
@@ -111,6 +130,7 @@ class AidotPlus:
         self.keepers: dict[str, LoginKeeper] = {}
         self.bulb_count = DEFAULT_BULB_COUNT
         self.store = LookStore(hass)
+        self.shows = ShowRunner(hass)
         self.loaded = False
 
     @callback
@@ -173,13 +193,17 @@ class AidotPlus:
         bulb_count: int | None = None,
         look: str | None = None,
         exact: bool = False,
+        from_show: bool = False,
     ) -> None:
         """Send a canvas to one light and update its state in Home Assistant.
 
         ``exact`` sends one color per physical light as given (every installed bulb,
         tucked ones included; missing colors and uninstalled lights are off). Otherwise
-        the colors repeat over the visible bulbs and the rest are off.
+        the colors repeat over the visible bulbs and the rest are off. Anything that
+        isn't the show itself ends the show playing on the light.
         """
+        if not from_show:
+            self.shows.stop(entity_id)
         device_coordinator, device_client = self.device_for(entity_id)
         dev_id = self.entity_for(entity_id).unique_id
         count = bulb_count or self.bulb_count
@@ -226,6 +250,8 @@ class AidotPlus:
                     "layout_saved": self.store.has_layout(dev_id),
                     "looks": self.store.looks(dev_id),
                     "current_look": self.store.current(dev_id),
+                    "shows": [{"key": s.key, "title": s.title} for s in SHOWS.values()],
+                    "show": self.shows.playing(entity.entity_id),
                 }
             )
         return out
@@ -311,6 +337,57 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except StoreError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def restore(entity_id: str, previous: str | None) -> None:
+        """After a show: the look that was on before it, or warm white."""
+        dev_id = plus.entity_for(entity_id).unique_id
+        look = plus.store.look(dev_id, previous) if previous else None
+        if look is not None:
+            await plus.async_send(
+                entity_id,
+                _pixels(look["pixels"]),
+                brightness_pct=look.get("brightness_pct"),
+                look=look["name"],
+                exact=True,
+                from_show=True,
+            )
+            return
+        await hass.services.async_call(
+            "light",
+            "turn_on",
+            {ATTR_ENTITY_ID: entity_id, "color_temp_kelvin": 2700, "brightness_pct": 80},
+            blocking=True,
+        )
+
+    async def play_show(call: ServiceCall) -> None:
+        entity_id = call.data[ATTR_ENTITY_ID]
+        dev_id = plus.entity_for(entity_id).unique_id
+        plus.device_for(entity_id)  # fail now if the light is offline
+        visible = sum(plus.store.active(dev_id, plus.bulb_count))
+        previous = plus.store.current(dev_id)
+
+        async def send(frame: list[Pixel]) -> None:
+            await plus.async_send(entity_id, frame, from_show=True)
+
+        plus.shows.start(
+            ShowRun(
+                hass,
+                entity_id,
+                SHOWS[call.data[ATTR_SHOW]],
+                visible,
+                send,
+                media_player=call.data.get(ATTR_MEDIA_PLAYER),
+                offset=call.data[ATTR_DELAY],
+                bpm=call.data.get(ATTR_BPM),
+                finish=lambda: restore(entity_id, previous),
+            )
+        )
+
+    async def stop_show(call: ServiceCall) -> None:
+        run = plus.shows.stop(call.data[ATTR_ENTITY_ID])
+        if run is not None:
+            await run.stop_music()
+            await run.finish()
+
     async def relogin(call: ServiceCall) -> None:
         plus.attach_all()
         if not plus.keepers:
@@ -325,6 +402,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(DOMAIN, SERVICE_APPLY_LOOK, apply_look, schema=LOOK_SCHEMA)
     register(DOMAIN, SERVICE_DELETE_LOOK, delete_look, schema=LOOK_SCHEMA)
     register(DOMAIN, SERVICE_SET_LAYOUT, set_layout, schema=SET_LAYOUT_SCHEMA)
+    register(DOMAIN, SERVICE_PLAY_SHOW, play_show, schema=PLAY_SHOW_SCHEMA)
+    register(DOMAIN, SERVICE_STOP_SHOW, stop_show, schema=STOP_SHOW_SCHEMA)
     register(DOMAIN, SERVICE_RELOGIN, relogin)
     websocket_api.async_register_command(hass, ws_devices)
     return True
@@ -357,5 +436,6 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Remove the selectors. Wrapped clients keep working until AiDot reloads."""
+    """Remove the selectors and stop shows. Wrapped clients keep working until AiDot reloads."""
+    hass.data[DOMAIN].shows.stop_all()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

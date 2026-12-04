@@ -31,3 +31,11 @@ SERVICE_DELETE_LOOK = "delete_look"
 SERVICE_SET_LAYOUT = "set_layout"
 
 WS_DEVICES = "aidot_plus/devices"
+
+ATTR_SHOW = "show"
+ATTR_MEDIA_PLAYER = "media_player"
+ATTR_DELAY = "delay"
+ATTR_BPM = "bpm"
+
+SERVICE_PLAY_SHOW = "play_show"
+SERVICE_STOP_SHOW = "stop_show"
