@@ -86,3 +86,17 @@ test("a run that turns back is drawn as the next row up, not on top of the first
   assert.equal(seen.size, 72);
   assert.equal(pts.cords.length, 1);
 });
+
+test("bottom, a cord up the corner, then top: two rows a row apart, top above", () => {
+  const pts = pointsFor([
+    { name: "Bottom", count: 36, direction: "right" },
+    { name: "Cord", count: 1, direction: "up", cord: true },
+    { name: "Top", count: 36, direction: "left" },
+  ]);
+  const top = pts.filter((p) => p.section === 2);
+  const bottom = pts.filter((p) => p.section === 0);
+  assert.equal(pts.length, 72);
+  assert.equal(top[0].x, bottom.at(-1).x);
+  assert.ok(bottom[0].y - top[0].y >= 3); // a 1-bulb cord is still drawn a row high
+  assert.equal(pts.cords.length, 1);
+});

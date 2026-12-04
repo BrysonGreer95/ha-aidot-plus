@@ -52,9 +52,11 @@ export function pointsFor(sections) {
   sections.forEach((section, s) => {
     const [dx, dy] = STEP[section.direction] || STEP.right;
     if (section.cord) {
+      // Drawn at least a row's height long, so the rows a cord joins never crowd each other.
+      const length = Math.max(section.count, ROW_GAP);
       const from = { x, y };
-      x += dx * section.count;
-      y += dy * section.count;
+      x += dx * length;
+      y += dy * length;
       cords.push([from, { x, y }]);
       afterCord = true;
       return;
@@ -158,6 +160,15 @@ export function fit(pixels, count) {
   while (out.length < count) out.push(WARM_WHITE);
   return out;
 }
+
+/** The parts of a roofline a section can be. Cord is a stretch of wire with no bulbs. */
+export const PARTS = [
+  { name: "Bottom", direction: "right" },
+  { name: "Top", direction: "left" },
+  { name: "Peak", direction: "up-right" },
+  { name: "Side", direction: "up" },
+  { name: "Cord", direction: "up", cord: true },
+];
 
 /** Sections that add up to the installed lights, or the reason they don't. */
 export function checkLayout(lights, sections) {
