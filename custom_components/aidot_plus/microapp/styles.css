@@ -275,9 +275,14 @@ h2 {
 
 .light {
   fill: var(--c);
-  stroke: none;
-  filter: drop-shadow(0 0 0.45px var(--c)) drop-shadow(0 0 1.1px var(--c));
-  transition: fill 0.12s;
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 0.04;
+  transition: fill 0.12s, opacity 0.12s;
+}
+
+/* Bulbs outside the section being edited. */
+.light.is-out {
+  opacity: 0.3;
 }
 
 .cord-line {
@@ -287,10 +292,6 @@ h2 {
   stroke-linecap: round;
 }
 
-.light.is-tucked {
-  opacity: 0.45;
-  filter: none;
-}
 
 .light.is-off {
   fill: rgba(255, 255, 255, 0.06);
@@ -299,11 +300,6 @@ h2 {
   filter: none;
 }
 
-.light.is-off.is-tucked {
-  fill: rgba(255, 255, 255, 0.14);
-  stroke: none;
-  opacity: 1;
-}
 
 .sections {
   display: flex;
@@ -320,6 +316,13 @@ h2 {
   color: #eef1f6;
   font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.section-chip[aria-checked="true"] {
+  border-color: #eef1f6;
+  background: #eef1f6;
+  color: var(--night);
 }
 
 /* ---- panes ---- */
@@ -417,9 +420,15 @@ h2 {
 }
 
 .seg button[aria-checked="true"] {
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  background: var(--ink);
+  color: var(--card);
+}
+
+/* Stripes stays marked while its panel is open. */
+.btn[aria-expanded="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--card);
 }
 
 .palette {
@@ -708,10 +717,6 @@ h2 {
   gap: 8px;
 }
 
-.section-chip.is-hidden {
-  opacity: 0.55;
-  border-style: dashed;
-}
 
 .section-row input,
 .section-row select {

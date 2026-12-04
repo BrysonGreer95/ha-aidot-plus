@@ -28,7 +28,7 @@
         <svg id="roof" class="roof" role="img" aria-label="Roofline lights"></svg>
       </div>
       <div class="stage-foot">
-        <div id="sections" class="sections"></div>
+        <div id="sections" class="sections" role="radiogroup" aria-label="Editing"></div>
         <button type="button" id="zoom" class="zoom" aria-pressed="false" aria-label="Zoom in on the lights" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6" /></svg>
         </button>
@@ -104,7 +104,7 @@
     <dialog id="layout" class="sheet" aria-labelledby="layout-h">
       <form method="dialog" id="layout-form">
         <h2 id="layout-h">Roofline</h2>
-        <p class="hint">List the sections in wiring order, starting at the controller. Direction is how the run goes as you face the house. Tucked bulbs are out of sight: you can still paint them, but Fill all and Stripes skip them. A cord is a stretch with no bulbs; its number is how long to draw it.</p>
+        <p class="hint">List the sections in wiring order, starting at the controller. Direction is how the run goes as you face the house. A cord is a stretch with no bulbs; its number is how long to draw it.</p>
         <label class="count">Installed bulbs
           <input id="lights" type="number" min="1" inputmode="numeric" required />
         </label>
