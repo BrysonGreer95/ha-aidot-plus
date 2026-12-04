@@ -4,6 +4,7 @@
 import { connect } from "/microapps/_sdk/microapps-sdk.js";
 import {
   DIRECTIONS,
+  PARTS,
   OFF,
   PALETTE,
   WARM_WHITE,
@@ -587,27 +588,77 @@ function setupLooks() {
 
 // ---- layout -----------------------------------------------------------------
 
+/** One section in the roofline editor: move up or down, part, bulbs, direction, remove. */
 function sectionRow(section) {
+  const known = PARTS.some((p) => p.name === section.name);
+  const partName = section.cord ? "Cord" : section.name;
+  const part = el(
+    "select",
+    { "aria-label": "Part", class: "s-part" },
+    [
+      ...(known || section.cord ? [] : [{ name: section.name }]),
+      ...PARTS,
+    ].map((p) => el("option", { value: p.name, text: p.cord ? "Cord, no bulbs" : p.name, selected: p.name === partName })),
+  );
+  const count = el("input", {
+    type: "number",
+    min: "1",
+    value: String(section.count),
+    inputmode: "numeric",
+    "aria-label": "Bulbs",
+    class: "s-count",
+  });
   const direction = el(
     "select",
     { "aria-label": "Direction", class: "s-dir" },
     DIRECTIONS.map(([v, t]) => el("option", { value: v, text: t, selected: v === section.direction })),
   );
-  const kind = el(
-    "select",
-    { "aria-label": "Kind", class: "s-kind" },
-    [
-      ["bulbs", "Bulbs"],
-      ["cord", "Cord, no bulbs"],
-    ].map(([v, t]) => el("option", { value: v, text: t, selected: v === (section.cord ? "cord" : "bulbs") })),
-  );
+  const isCord = () => PARTS.find((p) => p.name === part.value)?.cord === true;
+  const showCount = () => {
+    count.classList.toggle("is-blank", isCord());
+    count.disabled = isCord();
+  };
+  part.addEventListener("change", () => {
+    const p = PARTS.find((x) => x.name === part.value);
+    if (p) direction.value = p.direction;
+    showCount();
+  });
+  showCount();
+  const move = (by) => (event) => {
+    const li = event.currentTarget.closest("li");
+    if (by < 0 && li.previousElementSibling) li.previousElementSibling.before(li);
+    if (by > 0 && li.nextElementSibling) li.nextElementSibling.after(li);
+    orderButtons();
+    li.querySelector(by < 0 ? ".s-up" : ".s-down").focus();
+  };
   return el("li", { class: "section-row" }, [
-    el("input", { type: "text", value: section.name, maxlength: "30", "aria-label": "Section name", class: "s-name" }),
-    el("input", { type: "number", min: "1", value: String(section.count), inputmode: "numeric", "aria-label": "Bulbs, or cord length in bulbs", class: "s-count" }),
+    el("div", { class: "s-move" }, [
+      el("button", { type: "button", class: "btn icon s-up", "aria-label": "Move up", text: "↑", onclick: move(-1) }),
+      el("button", { type: "button", class: "btn icon s-down", "aria-label": "Move down", text: "↓", onclick: move(1) }),
+    ]),
+    part,
+    count,
     direction,
-    kind,
-    el("button", { type: "button", class: "btn icon", "aria-label": "Remove section", text: "×", onclick: (e) => e.currentTarget.closest("li").remove() }),
+    el("button", {
+      type: "button",
+      class: "btn icon",
+      "aria-label": "Remove section",
+      text: "×",
+      onclick: (e) => {
+        e.currentTarget.closest("li").remove();
+        orderButtons();
+      },
+    }),
   ]);
+}
+
+/** The first section can't move up and the last can't move down. */
+function orderButtons() {
+  const rows = [...$("section-list").children];
+  rows.forEach((li, i) => {
+    li.querySelector(".s-up").disabled = i === 0;
+    li.querySelector(".s-down").disabled = i === rows.length - 1;
+  });
 }
 
 function setupLayout() {
@@ -617,24 +668,31 @@ function setupLayout() {
     $("lights").value = lights;
     $("lights").max = state.device.bulb_count;
     $("section-list").replaceChildren(...sections.map(sectionRow));
+    orderButtons();
     $("layout-error").textContent = "";
     dialog.showModal();
   });
   $("layout-cancel").addEventListener("click", () => dialog.close());
   $("section-add").addEventListener("click", () => {
-    const n = $("section-list").children.length + 1;
-    $("section-list").append(sectionRow({ name: `Section ${n}`, count: 1, direction: "right", hidden: false, cord: false }));
+    const used = [...$("section-list").querySelectorAll(".s-part")].map((s) => s.value);
+    const next = PARTS.find((p) => !p.cord && !used.includes(p.name)) || PARTS[0];
+    $("section-list").append(sectionRow({ name: next.name, count: 1, direction: next.direction, hidden: false, cord: false }));
+    orderButtons();
   });
   $("layout-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const lights = Number($("lights").value);
-    const sections = [...$("section-list").children].map((li) => ({
-      name: li.querySelector(".s-name").value.trim(),
-      count: Number(li.querySelector(".s-count").value),
-      direction: li.querySelector(".s-dir").value,
-      hidden: false,
-      cord: li.querySelector(".s-kind").value === "cord",
-    }));
+    const sections = [...$("section-list").children].map((li) => {
+      const name = li.querySelector(".s-part").value;
+      const cord = PARTS.find((p) => p.name === name)?.cord === true;
+      return {
+        name,
+        count: cord ? 1 : Number(li.querySelector(".s-count").value),
+        direction: li.querySelector(".s-dir").value,
+        hidden: false,
+        cord,
+      };
+    });
     const problem = checkLayout(lights, sections);
     if (problem) {
       $("layout-error").textContent = problem;
