@@ -12,13 +12,13 @@
     <header class="top">
       <div class="top-left">
         <select id="device" class="device" aria-label="Lights" hidden></select>
-        <p id="status" class="status" role="status">Connecting…</p>
+        <p id="status" class="status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Connecting…</span></p>
       </div>
       <div class="top-right">
-        <label class="live">
+        <label class="live" title="Show changes on the house as you paint">
           <input id="live" type="checkbox" checked />
           <span class="live-track" aria-hidden="true"><span class="live-dot"></span></span>
-          <span>Live on the house</span>
+          <span>Live</span>
         </label>
       </div>
     </header>
@@ -27,7 +27,12 @@
       <div id="roof-scroll" class="roof-scroll">
         <svg id="roof" class="roof" role="img" aria-label="Roofline lights"></svg>
       </div>
-      <div id="sections" class="sections"></div>
+      <div class="stage-foot">
+        <div id="sections" class="sections"></div>
+        <button type="button" id="zoom" class="zoom" aria-pressed="false" aria-label="Zoom in on the lights" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6" /></svg>
+        </button>
+      </div>
     </section>
 
     <div class="panes">
@@ -78,6 +83,21 @@
         <ul id="looks" class="looks"></ul>
         <p id="looks-empty" class="hint" hidden>No looks yet. Paint the roofline, then save it.</p>
         <button type="button" class="btn ghost" id="layout-open">Edit roofline</button>
+      </section>
+
+      <section class="pane card" aria-labelledby="shows-h">
+        <div class="pane-head">
+          <h2 id="shows-h">Shows</h2>
+        </div>
+        <ul id="shows" class="looks"></ul>
+        <div class="row show-opts">
+          <label class="field">Speaker
+            <select id="speaker"></select>
+          </label>
+          <label class="field narrow" title="Seconds the lights wait after the song starts. Raise it if the lights run ahead of the music.">Delay (s)
+            <input id="delay" type="number" min="-5" max="10" step="0.1" value="0" inputmode="decimal" />
+          </label>
+        </div>
       </section>
     </div>
 

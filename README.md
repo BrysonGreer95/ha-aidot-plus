@@ -51,6 +51,21 @@ Or `select.select_option` on `select.eave_lights_look`. Looks store one color pe
 
 `aidot_plus.set_layout` records how many lights are installed and the run's sections in wiring order: which way each goes as you face the house (`right`, `left`, `up`, `down` or a diagonal), its kind: bulbs, tucked bulbs (out of sight; still paintable, but repeating patterns skip them), or a cord (a stretch with no bulbs, drawn only). `set_pattern` with `exact: true` sets one color per bulb, tucked ones included; the Eave Lights app paints that way. Patterns and looks only light the installed lights. The Eave Lights app edits this under Edit roofline. The controller's own light count (the integration option, 72 for a 100 ft strand) is the most the layout can hold.
 
+## Shows
+
+`aidot_plus.play_show` starts a song on a speaker and plays a light show along with it, timed to the beat. The show waits for the speaker to start, ends when the song does, then puts back the look that was on before (warm white if there wasn't one). Anything else sent to the light stops the show. `aidot_plus.stop_show` stops it and pauses the song. The Eave Lights app has both under Shows.
+
+```yaml
+action: aidot_plus.play_show
+data:
+  entity_id: light.eave_lights
+  show: jingle_bells
+  media_player: media_player.kitchen_echo_dot
+  delay: 0.5  # raise if the lights run ahead of the music
+```
+
+Jingle Bells plays Michael Bublé and The Puppini Sisters' version (123 BPM) through Alexa Media Player's `APPLE_MUSIC` search. Shows live in `show.py`.
+
 ## Log in again
 
 `aidot_plus.relogin` forces a fresh AiDot login. It also happens on its own whenever AiDot rejects the token.
