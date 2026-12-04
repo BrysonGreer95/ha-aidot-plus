@@ -43,6 +43,7 @@ const state = {
   points: [],
   mask: [],
   zoomed: false,
+  scope: -1, // section being edited, or -1 for the whole roofline
 };
 
 let liveTimer;
@@ -191,30 +192,21 @@ function renderRoof() {
     const dot = document.createElementNS(SVG, "circle");
     dot.setAttribute("cx", p.x);
     dot.setAttribute("cy", p.y);
-    dot.setAttribute("r", p.hidden ? 0.3 : 0.36);
+    dot.setAttribute("r", 0.36);
     dot.dataset.i = p.index;
-    if (p.hidden) dot.dataset.tucked = "1";
+    dot.dataset.s = p.section;
     svg.append(dot);
   });
 
-  const ranges = sectionRanges(sections);
+  // Pick what you're editing: the whole roofline or one section.
+  if (state.scope >= sections.length || sections[state.scope]?.cord) state.scope = -1;
+  const chip = (i, text) =>
+    el("button", { type: "button", role: "radio", class: "section-chip", "data-scope": String(i), text, onclick: () => setScope(i) });
   $("sections").replaceChildren(
-    ...sections.flatMap((s, i) =>
-      s.cord
-        ? []
-        : el("button", {
-        type: "button",
-        class: `section-chip ${s.hidden ? "is-hidden" : ""}`,
-        text: `${s.name} · ${s.count}`,
-        title: s.hidden ? "Tucked out of sight" : undefined,
-        onclick: () => {
-          remember();
-          state.pixels.fill(state.color, ranges[i][0], ranges[i][1]);
-          changed();
-        },
-      }),
-    ),
+    chip(-1, "All"),
+    ...sections.flatMap((s, i) => (s.cord ? [] : chip(i, `${s.name} · ${s.count}`))),
   );
+  showScope();
   paintDots();
   fitRoof();
 }
@@ -247,9 +239,32 @@ function paintDots() {
   for (const dot of $("roof").querySelectorAll("circle")) {
     const hex = state.pixels[Number(dot.dataset.i)] || OFF;
     const fill = previewColor(hex);
-    dot.setAttribute("class", `light${fill ? "" : " is-off"}${dot.dataset.tucked ? " is-tucked" : ""}`);
+    const out = state.scope >= 0 && Number(dot.dataset.s) !== state.scope;
+    dot.setAttribute("class", `light${fill ? "" : " is-off"}${out ? " is-out" : ""}`);
     dot.style.setProperty("--c", fill || "transparent");
   }
+}
+
+function setScope(i) {
+  state.scope = i;
+  showScope();
+  paintDots();
+}
+
+/** Mark the chosen chip and say on the Fill button what it will fill. */
+function showScope() {
+  for (const b of $("sections").querySelectorAll("[data-scope]")) {
+    b.setAttribute("aria-checked", String(Number(b.dataset.scope) === state.scope));
+  }
+  const section = state.device.layout.sections[state.scope];
+  $("fill-all").textContent = section ? `Fill ${section.name}` : "Fill all";
+}
+
+/** Bulbs the tools may change: the chosen section, or every bulb in use. */
+function scopeMask() {
+  if (state.scope < 0) return state.mask;
+  const [start, end] = sectionRanges(state.device.layout.sections)[state.scope];
+  return state.pixels.map((_, i) => i >= start && i < end);
 }
 
 function lightAt(event) {
@@ -288,9 +303,12 @@ function setupPainting() {
       if (!first) return;
       const [start, end] = sectionRanges(state.device.layout.sections)[point.section];
       state.pixels.fill(state.color, start, end);
+      if (state.scope >= 0) setScope(point.section);
       changed();
       return;
     }
+    // With one section chosen, the others can't be painted by accident.
+    if (state.scope >= 0 && point.section !== state.scope) return;
     if (state.pixels[i] === state.color) return;
     state.pixels[i] = state.color;
     changed();
@@ -375,10 +393,10 @@ function setupTools() {
       for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-checked", String(b === button));
     });
   }
-  // Fill all and stripes cover the bulbs you can see; tucked bulbs keep their color.
+  // Fill and stripes cover the chosen section, or the whole roofline.
   $("fill-all").addEventListener("click", () => {
     remember();
-    state.pixels = fillVisible(state.pixels, state.mask, state.color);
+    state.pixels = fillVisible(state.pixels, scopeMask(), state.color);
     changed();
   });
   $("undo").addEventListener("click", () => {
@@ -400,7 +418,7 @@ function setupTools() {
   $("stripe-apply").addEventListener("click", () => {
     const width = Math.max(1, Math.min(20, Number($("stripe-width").value) || 1));
     remember();
-    state.pixels = stripes(state.stripe, width, state.pixels.length, state.mask, state.pixels);
+    state.pixels = stripes(state.stripe, width, state.pixels.length, scopeMask(), state.pixels);
     changed();
   });
   $("brightness").addEventListener("input", (event) => {
@@ -580,9 +598,8 @@ function sectionRow(section) {
     { "aria-label": "Kind", class: "s-kind" },
     [
       ["bulbs", "Bulbs"],
-      ["tucked", "Tucked bulbs"],
       ["cord", "Cord, no bulbs"],
-    ].map(([v, t]) => el("option", { value: v, text: t, selected: v === (section.cord ? "cord" : section.hidden ? "tucked" : "bulbs") })),
+    ].map(([v, t]) => el("option", { value: v, text: t, selected: v === (section.cord ? "cord" : "bulbs") })),
   );
   return el("li", { class: "section-row" }, [
     el("input", { type: "text", value: section.name, maxlength: "30", "aria-label": "Section name", class: "s-name" }),
@@ -615,7 +632,7 @@ function setupLayout() {
       name: li.querySelector(".s-name").value.trim(),
       count: Number(li.querySelector(".s-count").value),
       direction: li.querySelector(".s-dir").value,
-      hidden: li.querySelector(".s-kind").value === "tucked",
+      hidden: false,
       cord: li.querySelector(".s-kind").value === "cord",
     }));
     const problem = checkLayout(lights, sections);

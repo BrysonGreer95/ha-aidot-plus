@@ -31,10 +31,15 @@ export const DIRECTIONS = [
 ];
 const STEP = Object.fromEntries(DIRECTIONS.map(([key, , step]) => [key, step]));
 
+/** How far above the last row a run that turns back is drawn, in bulb spacings. */
+export const ROW_GAP = 3;
+
 /**
  * One point per bulb, walking the sections in wiring order. `index` is the bulb's position on the
- * strand. Tucked (hidden) bulbs get points too, marked `hidden`, so every bulb can be painted.
+ * strand. Hidden bulbs get points too, marked `hidden`, so every bulb can be painted.
  * Cord sections (an extension cord with no bulbs) only move the pen; `cords` holds their lines.
+ * A run that heads back the way the last one came (right, then left) is the next row up the
+ * house, so it's drawn above instead of on top of the bulbs it would otherwise cover.
  */
 export function pointsFor(sections) {
   const points = [];
@@ -43,6 +48,7 @@ export function pointsFor(sections) {
   let y = 0;
   let index = 0;
   let afterCord = false;
+  let lastDx = 0;
   sections.forEach((section, s) => {
     const [dx, dy] = STEP[section.direction] || STEP.right;
     if (section.cord) {
@@ -58,7 +64,13 @@ export function pointsFor(sections) {
       x -= dx;
       y -= dy;
       afterCord = false;
+    } else if (points.length && dy === 0 && dx !== 0 && Math.sign(dx) === -Math.sign(lastDx)) {
+      const from = { x, y };
+      y -= ROW_GAP;
+      cords.push([from, { x, y }]);
+      x -= dx;
     }
+    if (dx !== 0) lastDx = dx;
     for (let i = 0; i < section.count; i++, index++) {
       x += dx;
       y += dy;
@@ -69,7 +81,7 @@ export function pointsFor(sections) {
   return points;
 }
 
-/** Per bulb on the strand: true if fills and stripes should use it (not tucked away). */
+/** Per bulb on the strand: true if fills and stripes should use it (not hidden). */
 export function activeMask(sections) {
   return sections.filter((s) => !s.cord).flatMap((s) => Array(s.count).fill(!s.hidden));
 }
@@ -118,7 +130,7 @@ export function fromCss(css) {
 }
 
 /**
- * Repeat `colors`, `width` bulbs each, over the bulbs `mask` allows. Tucked bulbs keep their color
+ * Repeat `colors`, `width` bulbs each, over the bulbs `mask` allows. Hidden bulbs keep their color
  * from `prev` (or go off without one), so the stripes start at the first bulb anyone can see.
  */
 export function stripes(colors, width, count, mask = null, prev = null) {
@@ -135,7 +147,7 @@ export function stripes(colors, width, count, mask = null, prev = null) {
   return out;
 }
 
-/** `color` on every bulb the mask allows; tucked bulbs keep theirs. */
+/** `color` on every bulb the mask allows; hidden bulbs keep theirs. */
 export function fillVisible(pixels, mask, color) {
   return pixels.map((p, i) => (mask[i] === false ? p : color));
 }

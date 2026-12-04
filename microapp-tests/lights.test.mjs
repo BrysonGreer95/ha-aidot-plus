@@ -71,3 +71,18 @@ test("layout checks", () => {
   assert.match(checkLayout(2, [{ name: " ", count: 2, direction: "right" }]), /name/);
   assert.equal(checkLayout(5, []), null);
 });
+
+test("a run that turns back is drawn as the next row up, not on top of the first", () => {
+  const pts = pointsFor([
+    { name: "Bottom", count: 36, direction: "right" },
+    { name: "Top", count: 36, direction: "left" },
+  ]);
+  const bottom = pts.filter((p) => p.section === 0);
+  const top = pts.filter((p) => p.section === 1);
+  assert.ok(top.every((p) => p.y < bottom[0].y));
+  assert.equal(top[0].x, bottom.at(-1).x); // the turn is straight up
+  assert.equal(top.at(-1).x, bottom[0].x);
+  const seen = new Set(pts.map((p) => `${p.x},${p.y}`));
+  assert.equal(seen.size, 72);
+  assert.equal(pts.cords.length, 1);
+});
