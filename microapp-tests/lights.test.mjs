@@ -142,3 +142,16 @@ test("ends meet leaves an axis alone when the run never comes back that way", ()
   const line = [{ name: "Eave", count: 5, direction: "right" }];
   assert.deepEqual(pointsFor(line, { closed: true }), pointsFor(line));
 });
+
+test("the page asks for this version's files, so no cache can mix old and new", async () => {
+  const fs = await import("node:fs");
+  const dir = new URL("../custom_components/aidot_plus/microapp/", import.meta.url);
+  const read = (f) => fs.readFileSync(new URL(f, dir), "utf8");
+  const { version } = JSON.parse(read("manifest.json"));
+  const html = read("index.html");
+  const app = read("app.js");
+  assert.ok(html.includes(`styles.css?v=${version}"`), "index.html loads styles.css?v=<version>");
+  assert.ok(html.includes(`app.js?v=${version}"`), "index.html loads app.js?v=<version>");
+  assert.ok(app.includes(`"./lights.js?v=${version}"`), "app.js imports lights.js?v=<version>");
+  assert.ok(app.includes(`const VERSION = "${version}"`), "app.js VERSION matches");
+});
