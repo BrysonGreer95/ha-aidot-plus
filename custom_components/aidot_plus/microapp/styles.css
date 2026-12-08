@@ -167,6 +167,16 @@ h2 {
   outline-offset: 2px;
 }
 
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#apply {
+  min-height: 40px;
+}
+
 /* ---- roofline ---- */
 
 .stage {
@@ -740,6 +750,116 @@ h2 {
   border-radius: var(--radius-sm);
   background: var(--card);
   min-width: 0;
+}
+
+/* ---- roofline dialog ---- */
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ---- full-screen editor ---- */
+
+#full-open + .zoom {
+  margin-left: 0;
+}
+
+.full-bar {
+  display: none;
+}
+
+/* The roofline fills the screen, with the colors and Apply along the bottom. */
+.stage.is-full {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  width: var(--full-w, 100vw);
+  height: var(--full-h, 100vh);
+  margin: 0;
+  border-radius: 0;
+  padding: calc(var(--ma-inset-top, 0px) + 10px) max(14px, var(--ma-inset-right, 0px))
+    calc(var(--ma-inset-bottom, 0px) + 10px) max(14px, var(--ma-inset-left, 0px));
+}
+
+/* A phone held upright: the editor turns a quarter so it reads sideways. Turn the phone to match. */
+.stage.is-full.is-rotated {
+  left: var(--full-left, 100vw);
+  transform-origin: 0 0;
+  transform: rotate(90deg);
+  /* Turned, the screen's right edge is the top and its top edge is the left. */
+  padding: max(10px, var(--ma-inset-right, 0px)) max(14px, var(--ma-inset-bottom, 0px))
+    max(10px, var(--ma-inset-left, 0px)) max(14px, var(--ma-inset-top, 0px));
+}
+
+.stage.is-full .roof-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  mask-image: none;
+}
+
+.stage.is-full .roof {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+}
+
+.stage.is-full #full-open,
+.stage.is-full .zoom {
+  display: none;
+}
+
+.stage.is-full .full-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.full-palette {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.full-palette .pick {
+  flex: none;
+  min-width: 36px;
+  width: 36px;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.full-palette .pick[aria-checked="true"] {
+  border-color: #eef1f6;
+}
+
+.full-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.full-actions .btn {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+body.is-full {
+  overflow: hidden;
 }
 
 /* ---- phones ---- */

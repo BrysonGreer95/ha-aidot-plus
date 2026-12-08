@@ -132,6 +132,7 @@ async def test_save_apply_and_select_a_look(
         "sections": [
             {"name": "Roofline", "count": 4, "direction": "right", "hidden": False, "cord": False}
         ],
+        "closed": False,
     }
     assert device["layout_saved"] is False
 
@@ -243,3 +244,21 @@ async def test_bad_sections_are_refused_and_change_nothing(
     plus = hass.data[DOMAIN]
     assert plus.store.layout("911a45ce", 4)["lights"] == 2
     assert plus.store.look("911a45ce", "Two")["pixels"] == [RED, WARM]
+
+
+async def test_ends_meet_is_saved_and_kept_when_a_section_is_added(hass: HomeAssistant) -> None:
+    """A run that goes all the way round the house: the app draws the last bulb next to the
+    first. The flag is saved with the layout, kept by add_section and off unless asked for."""
+    await setup(hass)
+    plus = hass.data[DOMAIN]
+    assert plus.store.layout("911a45ce", 4)["closed"] is False
+
+    sections = [{"name": "A", "count": 1}, {"name": "B", "count": 1, "direction": "left"}]
+    await call(hass, "set_layout", lights=2, sections=sections, closed=True)
+    assert plus.store.layout("911a45ce", 4)["closed"] is True
+
+    await call(hass, "add_section", name="Side", count=1, position=2, direction="down")
+    assert plus.store.layout("911a45ce", 4)["closed"] is True
+
+    await call(hass, "set_layout", lights=2, sections=sections)
+    assert plus.store.layout("911a45ce", 4)["closed"] is False

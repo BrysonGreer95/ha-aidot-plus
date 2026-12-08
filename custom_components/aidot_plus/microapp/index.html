@@ -15,23 +15,35 @@
         <p id="status" class="status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Connecting…</span></p>
       </div>
       <div class="top-right">
-        <label class="live" title="Show changes on the house as you paint">
-          <input id="live" type="checkbox" checked />
+        <button type="button" class="btn primary" id="apply" disabled>Apply</button>
+        <label class="live" title="Send changes to the house as you paint, without pressing Apply">
+          <input id="live" type="checkbox" />
           <span class="live-track" aria-hidden="true"><span class="live-dot"></span></span>
-          <span>Live</span>
+          <span>Auto update</span>
         </label>
       </div>
     </header>
 
-    <section class="stage card" aria-label="Roofline">
+    <section id="stage" class="stage card" aria-label="Roofline">
       <div id="roof-scroll" class="roof-scroll">
         <svg id="roof" class="roof" role="img" aria-label="Roofline lights"></svg>
       </div>
       <div class="stage-foot">
         <div id="sections" class="sections" role="radiogroup" aria-label="Editing"></div>
+        <button type="button" id="full-open" class="zoom" aria-label="Full screen editor" title="Full screen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
         <button type="button" id="zoom" class="zoom" aria-pressed="false" aria-label="Zoom in on the lights" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6" /></svg>
         </button>
+      </div>
+      <div class="full-bar" id="full-bar">
+        <div id="full-palette" class="palette full-palette" role="radiogroup" aria-label="Colors"></div>
+        <div class="full-actions">
+          <button type="button" class="btn" id="full-undo" disabled>Undo</button>
+          <button type="button" class="btn primary" id="full-apply" disabled>Apply</button>
+          <button type="button" class="btn" id="full-close">Done</button>
+        </div>
       </div>
     </section>
 
@@ -58,14 +70,14 @@
           <button type="button" class="btn" id="undo" disabled>Undo</button>
         </div>
         <div id="stripe-panel" class="stripe-panel" hidden>
-          <p class="hint">Tap colors to build the repeat, then apply.</p>
+          <p class="hint">Tap colors to build the repeat, then use it.</p>
           <div id="stripe-colors" class="stripe-colors"></div>
           <div class="row">
             <label class="count">Lights per color
               <input id="stripe-width" type="number" min="1" max="20" value="3" inputmode="numeric" />
             </label>
             <button type="button" class="btn" id="stripe-clear">Clear</button>
-            <button type="button" class="btn primary" id="stripe-apply" disabled>Apply</button>
+            <button type="button" class="btn primary" id="stripe-apply" disabled>Use stripes</button>
           </div>
         </div>
       </section>
@@ -110,6 +122,10 @@
         </label>
         <ol id="section-list" class="section-list"></ol>
         <button type="button" class="btn ghost" id="section-add">Add section</button>
+        <label class="check">
+          <input id="closed" type="checkbox" />
+          <span>Ends meet: the last section runs back to the first, all the way round the house</span>
+        </label>
         <p id="layout-error" class="error" role="alert"></p>
         <div class="row end">
           <button type="button" class="btn" id="layout-cancel">Cancel</button>

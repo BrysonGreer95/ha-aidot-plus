@@ -119,7 +119,11 @@ class LookStore:
         saved = self.data["devices"].get(dev_id)
         if saved:
             return saved
-        return {"lights": default_lights, "sections": check_sections(default_lights, [])}
+        return {
+            "lights": default_lights,
+            "sections": check_sections(default_lights, []),
+            "closed": False,
+        }
 
     def active(self, dev_id: str, bulb_count: int) -> list[bool]:
         """Per light on the controller: True if repeating patterns should use it (installed and
@@ -144,11 +148,15 @@ class LookStore:
         return dev_id in self.data["devices"]
 
     @callback
-    def set_layout(self, dev_id: str, lights: int, sections: list[dict[str, Any]]) -> None:
-        """Save the installed light count and sections."""
+    def set_layout(
+        self, dev_id: str, lights: int, sections: list[dict[str, Any]], closed: bool = False
+    ) -> None:
+        """Save the installed light count and sections. ``closed`` means the run goes all the way
+        round, so the app draws the last bulb next to the first."""
         self.data["devices"][dev_id] = {
             "lights": lights,
             "sections": check_sections(lights, sections),
+            "closed": closed,
         }
         self._changed()
 
@@ -168,7 +176,11 @@ class LookStore:
         sections.insert(position, section)
         lights = layout["lights"] + added
         checked = check_sections(lights, sections)
-        self.data["devices"][dev_id] = {"lights": lights, "sections": checked}
+        self.data["devices"][dev_id] = {
+            "lights": lights,
+            "sections": checked,
+            "closed": layout.get("closed", False),
+        }
         if added:
             for look in self.looks(dev_id):
                 pixels = look["pixels"]

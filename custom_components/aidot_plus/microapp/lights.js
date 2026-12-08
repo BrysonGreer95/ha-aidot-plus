@@ -40,47 +40,97 @@ export const ROW_GAP = 3;
  * Cord sections (an extension cord with no bulbs) only move the pen; `cords` holds their lines.
  * A run that heads back the way the last one came (right, then left) is the next row up the
  * house, so it's drawn above instead of on top of the bulbs it would otherwise cover.
+ *
+ * With `closed`, the run goes all the way round the house: the last bulb sits one step before the
+ * first, as it does on the roof. See closeLoop for how the drawing is stretched to get there.
  */
-export function pointsFor(sections) {
+export function pointsFor(sections, { closed = false } = {}) {
+  const moves = movesFor(sections);
+  if (closed) closeLoop(moves, sections);
   const points = [];
   const cords = [];
   let x = 0;
   let y = 0;
+  for (const m of moves) {
+    const from = { x: round(x), y: round(y) };
+    x += m.dx;
+    y += m.dy;
+    if (m.kind === "cord") cords.push([from, { x: round(x), y: round(y) }]);
+    if (m.kind === "bulb") points.push({ x: round(x), y: round(y), ...m.bulb });
+  }
+  points.cords = cords;
+  return points;
+}
+
+const round = (v) => Math.round(v * 1e4) / 1e4;
+
+/**
+ * The pen's moves in wiring order. A bulb move steps to the next bulb; a cord move draws a cord
+ * (free: it can be drawn any length); a gap move only lines the next row up.
+ */
+function movesFor(sections) {
+  const moves = [];
   let index = 0;
   let afterCord = false;
   let lastDx = 0;
+  let bulbs = 0;
   sections.forEach((section, s) => {
     const [dx, dy] = STEP[section.direction] || STEP.right;
     if (section.cord) {
       // Drawn at least a row's height long, so the rows a cord joins never crowd each other.
       const length = Math.max(section.count, ROW_GAP);
-      const from = { x, y };
-      x += dx * length;
-      y += dy * length;
-      cords.push([from, { x, y }]);
+      moves.push({ kind: "cord", dx: dx * length, dy: dy * length });
       afterCord = true;
       return;
     }
     // A cord ends where the next bulb hangs, so rows joined by a cord line up.
     if (afterCord) {
-      x -= dx;
-      y -= dy;
+      moves.push({ kind: "gap", dx: -dx, dy: -dy });
       afterCord = false;
-    } else if (points.length && dy === 0 && dx !== 0 && Math.sign(dx) === -Math.sign(lastDx)) {
-      const from = { x, y };
-      y -= ROW_GAP;
-      cords.push([from, { x, y }]);
-      x -= dx;
+    } else if (bulbs && dy === 0 && dx !== 0 && Math.sign(dx) === -Math.sign(lastDx)) {
+      moves.push({ kind: "cord", dx: 0, dy: -ROW_GAP });
+      moves.push({ kind: "gap", dx: -dx, dy: 0 });
     }
     if (dx !== 0) lastDx = dx;
-    for (let i = 0; i < section.count; i++, index++) {
-      x += dx;
-      y += dy;
-      points.push({ x, y, section: s, index, hidden: !!section.hidden });
+    for (let i = 0; i < section.count; i++, index++, bulbs++) {
+      moves.push({ kind: "bulb", dx, dy, bulb: { section: s, index, hidden: !!section.hidden } });
     }
   });
-  points.cords = cords;
-  return points;
+  return moves;
+}
+
+/**
+ * Stretch the moves so the step after the last bulb lands on the first bulb. On each axis the
+ * side that travels less (say, the bottom row going right against the longer top row going left)
+ * is stretched to match the other: its cords first, since a cord can be drawn any length, and
+ * only if it has none, its bulb spacing. Nothing shrinks, so bulbs never crowd. An axis that only
+ * ever goes one way can't come back round, and is left as it is.
+ */
+function closeLoop(moves, sections) {
+  const first = moves.findIndex((m) => m.kind === "bulb");
+  const lastBulb = moves.findLastIndex((m) => m.kind === "bulb");
+  if (first < 0 || first === lastBulb) return;
+  const last = sections[moves[lastBulb].bulb.section];
+  const [ex, ey] = STEP[last.direction] || STEP.right;
+  const closing = { kind: "bulb", dx: ex, dy: ey };
+  const loop = [...moves.slice(first + 1), closing];
+  for (const axis of ["dx", "dy"]) {
+    const sum = (sign, free) =>
+      loop.reduce((t, m) => (Math.sign(m[axis]) === sign && (m.kind === "cord") === free ? t + Math.abs(m[axis]) : t), 0);
+    const plus = sum(1, true) + sum(1, false);
+    const minus = sum(-1, true) + sum(-1, false);
+    const need = Math.abs(plus - minus);
+    if (!plus || !minus || need < 1e-9) continue;
+    const short = plus < minus ? 1 : -1;
+    // Cords first; otherwise bulb spacing. Gaps keep their size so rows still line up at corners.
+    const stretch = sum(short, true) > 0 ? "cord" : "bulb";
+    const base = loop.reduce((t, m) => (m.kind === stretch && Math.sign(m[axis]) === short ? t + Math.abs(m[axis]) : t), 0);
+    if (!base) continue;
+    const factor = (base + need) / base;
+    for (const m of moves) {
+      if (m.kind === stretch && Math.sign(m[axis]) === short) m[axis] *= factor;
+    }
+  }
 }
 
 /** Per bulb on the strand: true if fills and stripes should use it (not hidden). */

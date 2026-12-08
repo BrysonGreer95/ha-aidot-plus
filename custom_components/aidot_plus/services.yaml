@@ -107,6 +107,10 @@ set_layout:
     sections:
       selector:
         object:
+    closed:
+      default: false
+      selector:
+        boolean:
 add_section:
   fields:
     entity_id:
