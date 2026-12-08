@@ -18,7 +18,12 @@ import {
   sectionRanges,
   stripes,
   viewBoxFor,
-} from "./lights.js";
+} from "./lights.js?v=0.3.1";
+
+// The files are fetched as app.js?v=…, styles.css?v=… and lights.js?v=…, so a phone or a proxy
+// on the way (like a Cloudflare tunnel) that kept the old files can't mix them with a new page.
+// Raise it with manifest.json's version; microapp-tests check that they match.
+const VERSION = "0.3.1";
 
 const $ = (id) => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
@@ -845,6 +850,7 @@ async function start() {
   } catch (err) {
     setStatus(err.message, "warn");
   }
+  $("app-version").textContent = `Eave Lights ${VERSION}`;
   $("app").setAttribute("aria-busy", "false");
 }
 

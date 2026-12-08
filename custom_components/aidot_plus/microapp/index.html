@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Eave Lights</title>
   <link rel="icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=0.3.1" />
 </head>
 <body>
   <main id="app" class="app" aria-busy="true">
@@ -127,6 +127,7 @@
           <span>Ends meet: the last section runs back to the first, all the way round the house</span>
         </label>
         <p id="layout-error" class="error" role="alert"></p>
+        <p id="app-version" class="hint version"></p>
         <div class="row end">
           <button type="button" class="btn" id="layout-cancel">Cancel</button>
           <button type="submit" class="btn primary" value="save">Save roofline</button>
@@ -134,6 +135,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=0.3.1"></script>
 </body>
 </html>
