@@ -5,7 +5,7 @@ Home Assistant add-on for Linkind permanent outdoor lights on the core [AiDot in
 - **Per-light patterns** over the local network (`aidot_plus.set_pattern`).
 - **Login that heals itself.** When AiDot expires the cloud login, it logs in again and retries, so built-in effects keep working.
 - **Saved looks and the roofline layout**, stored in Home Assistant: `save_look`, `apply_look`, `delete_look`, `set_layout`, `add_section`, and a **Look** selector per light (`select.eave_lights_look`) so automations, scripts and voice assistants can pick a look.
-- **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): paint the roofline light by light, live on the house, and save looks. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
+- **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): paint the roofline light by light, send it to the house with Apply (or turn on Auto update), and save looks. A full-screen editor turns sideways on a phone. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
 - **Quiet logs.** The library writes every packet (with the light's local password) to the log at WARNING. This drops those to ERROR.
 
 It reuses the core integration's connection to each controller, so there's still one connection per controller. Tested against controller model `LK.light.A002015` on HA 2026.11.

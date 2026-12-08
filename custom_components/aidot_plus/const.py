@@ -24,6 +24,7 @@ NOISY_LOGGERS = ("aidot.device_client", "aidot.discover")
 ATTR_NAME = "name"
 ATTR_LIGHTS = "lights"
 ATTR_SECTIONS = "sections"
+ATTR_CLOSED = "closed"
 
 SERVICE_SAVE_LOOK = "save_look"
 SERVICE_APPLY_LOOK = "apply_look"

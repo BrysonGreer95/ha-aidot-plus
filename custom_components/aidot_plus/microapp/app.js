@@ -38,7 +38,11 @@ const state = {
   color: WARM_WHITE,
   mode: "paint",
   brightness: 80,
-  live: true,
+  live: false, // auto update: off, so nothing reaches the house until Apply
+  pending: false, // edits not on the house yet
+  pendingLook: null, // a look opened but not applied yet
+  full: false, // full-screen editor
+  rotated: false, // full screen on a phone held upright: turned a quarter so it reads sideways
   history: [],
   stripe: [],
   points: [],
@@ -100,6 +104,9 @@ async function openDevice() {
   if (!start.length) state.pixels.fill(WARM_WHITE);
   state.brightness = draft?.brightness ?? current?.brightness_pct ?? 80;
   state.history = [];
+  state.pending = false;
+  state.pendingLook = null;
+  updateApply();
   $("brightness").value = state.brightness;
   $("brightness-out").textContent = `${state.brightness}%`;
   renderRoof();
@@ -115,9 +122,43 @@ function changed({ send = true } = {}) {
   const entity = state.device.entity_id;
   const draft = { pixels: state.pixels, brightness: state.brightness };
   draftTimer = setTimeout(() => state.app.storage.set(`draft:${entity}`, draft).catch(() => {}), DRAFT_DELAY);
-  if (send && state.live) {
+  if (!send) return;
+  if (state.live) {
     clearTimeout(liveTimer);
     liveTimer = setTimeout(sendLive, LIVE_DELAY);
+    return;
+  }
+  markPending(null);
+}
+
+/** With auto update off, edits wait for Apply. */
+function markPending(look) {
+  state.pending = true;
+  state.pendingLook = look;
+  updateApply();
+  setStatus("Not on the house yet. Press Apply.");
+}
+
+function updateApply() {
+  for (const id of ["apply", "full-apply"]) {
+    $(id).hidden = state.live;
+    $(id).disabled = !state.pending;
+  }
+}
+
+/** Send what's on screen to the house: the opened look by name if nothing changed since. */
+async function apply() {
+  clearTimeout(liveTimer);
+  const look = state.pendingLook;
+  if (look) {
+    await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: state.device.entity_id, name: look }), `${look} is on`);
+  } else {
+    await sendLive();
+  }
+  if ($("status").dataset.tone !== "warn") {
+    state.pending = false;
+    state.pendingLook = null;
+    updateApply();
   }
 }
 
@@ -129,6 +170,9 @@ async function sendLive() {
       brightness_pct: state.brightness,
       exact: true,
     });
+    state.pending = false;
+    state.pendingLook = null;
+    updateApply();
     setStatus("On the house", "ok");
   } catch (err) {
     setStatus(err.message, "warn");
@@ -143,17 +187,18 @@ function remember() {
 
 function updateUndo() {
   $("undo").disabled = state.history.length === 0;
+  $("full-undo").disabled = state.history.length === 0;
 }
 
 // ---- roofline ---------------------------------------------------------------
 
 function renderRoof() {
   const svg = $("roof");
-  const sections = state.device.layout.sections;
-  state.points = pointsFor(sections);
+  const { sections, closed } = state.device.layout;
+  state.points = pointsFor(sections, { closed: !!closed });
   const box = viewBoxFor(state.points);
   // A single row would be a sliver; give the night sky some height and keep the lights centered.
-  const minH = box.w / 7;
+  const minH = state.full ? 0 : box.w / 7;
   if (box.h < minH) {
     box.y -= (minH - box.h) / 2;
     box.h = minH;
@@ -182,6 +227,11 @@ function renderRoof() {
     lastSection = p.section;
   }
   flush();
+  // Ends meet: join the last bulb back to the first, as on the house.
+  if (closed && state.points.length > 1) {
+    run = [state.points.at(-1), state.points[0]];
+    flush();
+  }
   for (const [a, b] of state.points.cords) {
     const cord = document.createElementNS(SVG, "line");
     cord.setAttribute("class", "cord-line");
@@ -269,11 +319,8 @@ function scopeMask() {
 }
 
 function lightAt(event) {
-  const svg = $("roof");
-  const matrix = svg.getScreenCTM();
-  if (!matrix) return -1;
-  const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-  const perUnit = svg.getBoundingClientRect().width / state.box.w;
+  const { pt, perUnit } = roofPoint(event);
+  if (!pt) return null;
   let best = null;
   let bestDist = Math.max(0.75, REACH / perUnit) ** 2;
   for (const p of state.points) {
@@ -289,7 +336,10 @@ function lightAt(event) {
 function setupPainting() {
   const svg = $("roof");
   $("roof-scroll").addEventListener("scroll", edges, { passive: true });
-  window.addEventListener("resize", () => state.device && renderRoof());
+  window.addEventListener("resize", () => {
+    placeFull();
+    if (state.device) renderRoof();
+  });
   $("zoom").addEventListener("click", () => {
     state.zoomed = !state.zoomed;
     fitRoof();
@@ -347,26 +397,81 @@ function setupPainting() {
   });
 }
 
+/** Where a touch lands in roofline units, and how many screen pixels one unit is. */
+function roofPoint(event) {
+  const svg = $("roof");
+  const box = state.box;
+  if (!state.rotated) {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return {};
+    const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return { pt, perUnit: svg.getBoundingClientRect().width / box.w };
+  }
+  // Turned a quarter clockwise: the roofline's x runs down the screen and its y runs right to
+  // left. Worked out by hand, since not every browser counts CSS turns in getScreenCTM.
+  const r = svg.getBoundingClientRect();
+  const [w, h] = [r.height, r.width];
+  const scale = Math.min(w / box.w, h / box.h); // the viewBox is fitted, centered
+  const along = event.clientY - r.top - (w - box.w * scale) / 2;
+  const across = r.right - event.clientX - (h - box.h * scale) / 2;
+  return { pt: { x: box.x + along / scale, y: box.y + across / scale }, perUnit: scale };
+}
+
+// ---- full screen ------------------------------------------------------------
+
+/** Size the full-screen editor to the window; on a phone held upright, turn it sideways. */
+function placeFull() {
+  const stage = $("stage");
+  const [w, h] = [window.innerWidth, window.innerHeight];
+  state.rotated = state.full && h > w;
+  stage.classList.toggle("is-full", state.full);
+  stage.classList.toggle("is-rotated", state.rotated);
+  document.body.classList.toggle("is-full", state.full);
+  stage.style.setProperty("--full-w", `${state.rotated ? h : w}px`);
+  stage.style.setProperty("--full-h", `${state.rotated ? w : h}px`);
+  stage.style.setProperty("--full-left", `${w}px`);
+}
+
+function setFull(on) {
+  state.full = on;
+  if (on) state.zoomed = false; // the whole roofline fits; no sideways scrolling to fight the turn
+  placeFull();
+  if (state.device) renderRoof();
+  (on ? $("full-close") : $("full-open")).focus();
+}
+
+function setupFull() {
+  $("full-open").addEventListener("click", () => setFull(true));
+  $("full-close").addEventListener("click", () => setFull(false));
+  $("full-undo").addEventListener("click", () => $("undo").click());
+  $("full-apply").addEventListener("click", apply);
+  $("apply").addEventListener("click", apply);
+  document.addEventListener("keydown", (event) => event.key === "Escape" && state.full && setFull(false));
+}
+
 // ---- color and tools --------------------------------------------------------
 
+/** The color picker, and the same colors along the bottom of the full-screen editor. */
 function renderPalette() {
-  const pick = (hex, button) => {
+  const pick = (hex, key) => {
     state.color = hex;
-    for (const b of $("palette").children) b.setAttribute("aria-checked", String(b === button));
+    for (const b of document.querySelectorAll(".pick[data-key]")) b.setAttribute("aria-checked", String(b.dataset.key === key));
     if (!$("stripe-panel").hidden) addStripe(hex);
   };
-  const buttons = PALETTE.map(({ name, hex }) => {
-    const button = el("button", { type: "button", class: "pick", role: "radio", "aria-checked": String(hex === state.color), "aria-label": name, title: name }, [swatch(hex)]);
-    button.addEventListener("click", () => pick(hex, button));
-    return button;
-  });
+  const buttons = () =>
+    PALETTE.map(({ name, hex }) => {
+      const button = el("button", { type: "button", class: "pick", role: "radio", "data-key": hex, "aria-checked": String(hex === state.color), "aria-label": name, title: name }, [swatch(hex)]);
+      button.addEventListener("click", () => pick(hex, hex));
+      return button;
+    });
   const custom = el("input", { type: "color", value: "#ff8000", "aria-label": "Custom color" });
-  const customButton = el("label", { class: "pick custom", role: "radio", "aria-checked": "false", title: "Custom" }, [custom]);
+  const customButton = el("label", { class: "pick custom", role: "radio", "data-key": "custom", "aria-checked": "false", title: "Custom" }, [custom]);
   custom.addEventListener("input", () => {
     const hex = fromCss(custom.value);
-    if (hex) pick(hex, customButton);
+    if (hex) pick(hex, "custom");
   });
-  $("palette").replaceChildren(...buttons, customButton);
+  $("palette").replaceChildren(...buttons(), customButton);
+  $("full-palette").replaceChildren(...buttons());
 }
 
 function addStripe(hex) {
@@ -429,8 +534,9 @@ function setupTools() {
   });
   $("live").addEventListener("change", (event) => {
     state.live = event.target.checked;
-    if (state.live) sendLive();
-    else setStatus("Editing without changing the house");
+    updateApply();
+    if (state.live && state.pending) apply();
+    else setStatus(state.live ? "Changes go to the house as you paint" : "Changes wait for Apply");
   });
   $("device").addEventListener("change", async (event) => {
     state.device = state.devices.find((d) => d.entity_id === event.target.value);
@@ -475,7 +581,8 @@ function renderLooks() {
           $("brightness-out").textContent = `${state.brightness}%`;
         }
         changed({ send: false });
-        if (state.live) await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: d.entity_id, name: look.name }), `${look.name} is on`);
+        if (!state.live) markPending(look.name);
+        else await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: d.entity_id, name: look.name }), `${look.name} is on`);
       });
       return el("li", { class: `look ${d.current_look === look.name ? "is-current" : ""}` }, [open, remove]);
     }),
@@ -664,8 +771,9 @@ function orderButtons() {
 function setupLayout() {
   const dialog = $("layout");
   $("layout-open").addEventListener("click", () => {
-    const { lights, sections } = state.device.layout;
+    const { lights, sections, closed } = state.device.layout;
     $("lights").value = lights;
+    $("closed").checked = !!closed;
     $("lights").max = state.device.bulb_count;
     $("section-list").replaceChildren(...sections.map(sectionRow));
     orderButtons();
@@ -699,7 +807,8 @@ function setupLayout() {
       return;
     }
     try {
-      await state.app.callService("aidot_plus", "set_layout", { entity_id: state.device.entity_id, lights, sections });
+      const closed = $("closed").checked;
+      await state.app.callService("aidot_plus", "set_layout", { entity_id: state.device.entity_id, lights, sections, closed });
       await loadDevices();
       state.mask = activeMask(state.device.layout.sections);
       state.pixels = fit(state.pixels, state.device.layout.lights);
@@ -728,6 +837,8 @@ async function start() {
   setupPainting();
   setupLooks();
   setupLayout();
+  setupFull();
+  updateApply();
   try {
     await loadSpeakers();
     if (await loadDevices()) await openDevice();

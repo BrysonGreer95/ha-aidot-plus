@@ -27,6 +27,7 @@ from .const import (
     AIDOT_DOMAIN,
     ATTR_BPM,
     ATTR_BRIGHTNESS_PCT,
+    ATTR_CLOSED,
     ATTR_COLORS,
     ATTR_DELAY,
     ATTR_LIGHTS,
@@ -103,6 +104,7 @@ SET_LAYOUT_SCHEMA = vol.Schema(
         vol.Required(ATTR_ENTITY_ID): cv.entity_id,
         vol.Required(ATTR_LIGHTS): COUNT,
         vol.Optional(ATTR_SECTIONS, default=list): [vol.Schema(SECTION_FIELDS)],
+        vol.Optional(ATTR_CLOSED, default=False): cv.boolean,
     }
 )
 ADD_SECTION_SCHEMA = vol.Schema(
@@ -339,7 +341,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 "AiDot Plus's options first."
             )
         try:
-            plus.store.set_layout(dev_id, lights, call.data[ATTR_SECTIONS])
+            plus.store.set_layout(
+                dev_id, lights, call.data[ATTR_SECTIONS], closed=call.data[ATTR_CLOSED]
+            )
         except StoreError as err:
             raise ServiceValidationError(str(err)) from err
 

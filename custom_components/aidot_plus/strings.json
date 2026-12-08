@@ -130,6 +130,10 @@
         "sections": {
           "name": "Sections",
           "description": "List of {name, count, direction, hidden, cord}. Direction is how the run goes as you face the house: right, left, up, down, up-right, down-right, up-left or down-left. Hidden: bulbs tucked out of sight; you can still paint them, but repeating patterns skip them. Cord: a run with no bulbs (an extension cord); its count is only how long to draw it. Bulb counts must add up to the installed lights."
+        },
+        "closed": {
+          "name": "Ends meet",
+          "description": "The run goes all the way round the house, so the app draws the last bulb right next to the first."
         }
       }
     },

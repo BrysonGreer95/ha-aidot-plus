@@ -100,3 +100,45 @@ test("bottom, a cord up the corner, then top: two rows a row apart, top above", 
   assert.ok(bottom[0].y - top[0].y >= 3); // a 1-bulb cord is still drawn a row high
   assert.equal(pts.cords.length, 1);
 });
+
+// Bryson's house as configured Dec 8: down the side, the bottom eave right, a cord up the far
+// corner, the longer top eave left, then the new strand down the left side to meet the start.
+const ROUND = [
+  { name: "Side", count: 3, direction: "down" },
+  { name: "Bottom eave", count: 33, direction: "right" },
+  { name: "Cord", count: 1, direction: "up", cord: true },
+  { name: "Top eave", count: 39, direction: "left" },
+  { name: "Side", count: 9, direction: "down" },
+];
+
+test("open runs draw as before, so the ends don't meet", () => {
+  const pts = pointsFor(ROUND);
+  assert.deepEqual(pointsFor(ROUND, { closed: false }), pts);
+  const [first, last] = [pts[0], pts.at(-1)];
+  assert.notDeepEqual([last.x, last.y + 1], [first.x, first.y]);
+});
+
+test("ends meet: the last bulb sits one step before the first, like on the house", () => {
+  const pts = pointsFor(ROUND, { closed: true });
+  assert.equal(pts.length, 84);
+  const [first, last] = [pts[0], pts.at(-1)];
+  assert.equal(last.x, first.x);
+  assert.equal(last.y + 1, first.y, "the new strand runs down into the first bulb");
+  // The corner cord stretches to the height of the left side (12), not the bulbs.
+  const [[a, b]] = pts.cords;
+  assert.equal(a.y - b.y, 12);
+  // The shorter bottom eave spreads out to the top eave's length; nothing gets closer than 1.
+  const bottom = pts.filter((p) => p.section === 1);
+  const top = pts.filter((p) => p.section === 3);
+  assert.equal(bottom.at(-1).x, top[0].x, "rows still line up at the corner");
+  assert.equal(top.at(-1).x, first.x, "and at the left side");
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (pts[i].section === pts[i - 1].section) assert.ok(d >= 1 - 1e-9, `bulb ${i} crowds`);
+  }
+});
+
+test("ends meet leaves an axis alone when the run never comes back that way", () => {
+  const line = [{ name: "Eave", count: 5, direction: "right" }];
+  assert.deepEqual(pointsFor(line, { closed: true }), pointsFor(line));
+});
