@@ -23,6 +23,7 @@ MAX_SECTIONS = 20
 MAX_LOOKS = 100
 MAX_NAME = 40
 PIXEL_RE = re.compile(r"^[0-9a-f]{10}$")
+OFF_PIXEL = "0000000000"
 
 
 class StoreError(ValueError):
@@ -150,6 +151,31 @@ class LookStore:
             "sections": check_sections(lights, sections),
         }
         self._changed()
+
+    @callback
+    def insert_section(
+        self, dev_id: str, default_lights: int, position: int, section: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Add a section at ``position`` in wiring order (0 = first after the controller), for a
+        strand added mid-chain or at the start. Saved looks hold one color per physical light,
+        so each one gets the new bulbs, off, where they land; the rest keep their colors."""
+        layout = self.layout(dev_id, default_lights)
+        sections = list(layout["sections"])
+        if not 0 <= position <= len(sections):
+            raise StoreError(f"Position must be 0-{len(sections)}.")
+        added = 0 if section.get("cord") else section.get("count", 0)
+        at = sum(s["count"] for s in sections[:position] if not s["cord"])
+        sections.insert(position, section)
+        lights = layout["lights"] + added
+        checked = check_sections(lights, sections)
+        self.data["devices"][dev_id] = {"lights": lights, "sections": checked}
+        if added:
+            for look in self.looks(dev_id):
+                pixels = look["pixels"]
+                if len(pixels) > at:
+                    look["pixels"] = pixels[:at] + [OFF_PIXEL] * added + pixels[at:]
+        self._changed()
+        return self.data["devices"][dev_id]
 
     def looks(self, dev_id: str) -> list[dict[str, Any]]:
         """Saved looks for a controller, in save order."""

@@ -4,7 +4,7 @@ Home Assistant add-on for Linkind permanent outdoor lights on the core [AiDot in
 
 - **Per-light patterns** over the local network (`aidot_plus.set_pattern`).
 - **Login that heals itself.** When AiDot expires the cloud login, it logs in again and retries, so built-in effects keep working.
-- **Saved looks and the roofline layout**, stored in Home Assistant: `save_look`, `apply_look`, `delete_look`, `set_layout`, and a **Look** selector per light (`select.eave_lights_look`) so automations, scripts and voice assistants can pick a look.
+- **Saved looks and the roofline layout**, stored in Home Assistant: `save_look`, `apply_look`, `delete_look`, `set_layout`, `add_section`, and a **Look** selector per light (`select.eave_lights_look`) so automations, scripts and voice assistants can pick a look.
 - **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): paint the roofline light by light, live on the house, and save looks. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
 - **Quiet logs.** The library writes every packet (with the light's local password) to the log at WARNING. This drops those to ERROR.
 
@@ -50,6 +50,18 @@ Or `select.select_option` on `select.eave_lights_look`. Looks store one color pe
 ## Layout
 
 `aidot_plus.set_layout` records how many lights are installed and the run's sections in wiring order: which way each goes as you face the house (`right`, `left`, `up`, `down` or a diagonal), its kind: bulbs, tucked bulbs (out of sight; still paintable, but repeating patterns skip them), or a cord (a stretch with no bulbs, drawn only). `set_pattern` with `exact: true` sets one color per bulb, tucked ones included; the Eave Lights app paints that way. Patterns and looks only light the installed lights. The Eave Lights app edits this under Edit roofline. The controller's own light count (the integration option, 72 for a 100 ft strand) is the most the layout can hold.
+
+Added a strand? Raise the light count in AiDot Plus's options, then `aidot_plus.add_section` puts it in the layout where it sits in the chain (`position: 0` is first after the controller) and raises the installed lights. Saved looks get the new bulbs, off, in the same place, so every other bulb keeps its color.
+
+```yaml
+action: aidot_plus.add_section
+data:
+  entity_id: light.eave_lights
+  position: 0
+  name: Left corner
+  count: 12
+  direction: down
+```
 
 ## Shows
 

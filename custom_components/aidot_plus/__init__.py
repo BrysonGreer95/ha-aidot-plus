@@ -33,6 +33,7 @@ from .const import (
     ATTR_MEDIA_PLAYER,
     ATTR_NAME,
     ATTR_OFFSET,
+    ATTR_POSITION,
     ATTR_REPEAT,
     ATTR_SECTIONS,
     ATTR_SHOW,
@@ -41,6 +42,7 @@ from .const import (
     DEFAULT_BULB_COUNT,
     DOMAIN,
     NOISY_LOGGERS,
+    SERVICE_ADD_SECTION,
     SERVICE_APPLY_LOOK,
     SERVICE_DELETE_LOOK,
     SERVICE_PLAY_SHOW,
@@ -89,21 +91,25 @@ SAVE_LOOK_SCHEMA = vol.Schema(
 LOOK_SCHEMA = vol.Schema(
     {vol.Required(ATTR_ENTITY_ID): cv.entity_id, vol.Required(ATTR_NAME): cv.string}
 )
+SECTION_FIELDS = {
+    vol.Required("name"): cv.string,
+    vol.Required("count"): COUNT,
+    vol.Optional("direction", default="right"): vol.In(DIRECTIONS),
+    vol.Optional("hidden", default=False): cv.boolean,
+    vol.Optional("cord", default=False): cv.boolean,
+}
 SET_LAYOUT_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_ENTITY_ID): cv.entity_id,
         vol.Required(ATTR_LIGHTS): COUNT,
-        vol.Optional(ATTR_SECTIONS, default=list): [
-            vol.Schema(
-                {
-                    vol.Required("name"): cv.string,
-                    vol.Required("count"): COUNT,
-                    vol.Optional("direction", default="right"): vol.In(DIRECTIONS),
-                    vol.Optional("hidden", default=False): cv.boolean,
-                    vol.Optional("cord", default=False): cv.boolean,
-                }
-            )
-        ],
+        vol.Optional(ATTR_SECTIONS, default=list): [vol.Schema(SECTION_FIELDS)],
+    }
+)
+ADD_SECTION_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Optional(ATTR_POSITION, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
+        **SECTION_FIELDS,
     }
 )
 
@@ -337,6 +343,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except StoreError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def add_section(call: ServiceCall) -> None:
+        dev_id = plus.entity_for(call.data[ATTR_ENTITY_ID]).unique_id
+        section = {k: call.data[k] for k in ("name", "count", "direction", "hidden", "cord")}
+        added = 0 if section["cord"] else section["count"]
+        lights = plus.store.layout(dev_id, plus.bulb_count)["lights"] + added
+        if lights > plus.bulb_count:
+            raise ServiceValidationError(
+                f"That makes {lights} lights; the controller drives {plus.bulb_count}. Raise "
+                "the light count in AiDot Plus's options first."
+            )
+        try:
+            plus.store.insert_section(dev_id, plus.bulb_count, call.data[ATTR_POSITION], section)
+        except StoreError as err:
+            raise ServiceValidationError(str(err)) from err
+
     async def restore(entity_id: str, previous: str | None) -> None:
         """After a show: the look that was on before it, or warm white."""
         dev_id = plus.entity_for(entity_id).unique_id
@@ -402,6 +423,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(DOMAIN, SERVICE_APPLY_LOOK, apply_look, schema=LOOK_SCHEMA)
     register(DOMAIN, SERVICE_DELETE_LOOK, delete_look, schema=LOOK_SCHEMA)
     register(DOMAIN, SERVICE_SET_LAYOUT, set_layout, schema=SET_LAYOUT_SCHEMA)
+    register(DOMAIN, SERVICE_ADD_SECTION, add_section, schema=ADD_SECTION_SCHEMA)
     register(DOMAIN, SERVICE_PLAY_SHOW, play_show, schema=PLAY_SHOW_SCHEMA)
     register(DOMAIN, SERVICE_STOP_SHOW, stop_show, schema=STOP_SHOW_SCHEMA)
     register(DOMAIN, SERVICE_RELOGIN, relogin)

@@ -133,6 +133,40 @@
         }
       }
     },
+    "add_section": {
+      "name": "Add section",
+      "description": "Adds a section to the roofline, such as a new strand at the start of the chain, and raises the installed lights to match. Saved looks get the new bulbs, off, where they land, so every other bulb keeps its color.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Where the section goes in wiring order: 0 is first after the controller, 1 after the first section, and so on."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Section name, like Left corner."
+        },
+        "count": {
+          "name": "Lights",
+          "description": "Bulbs in the section (for a cord, how long to draw it)."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "Which way the run goes as you face the house."
+        },
+        "hidden": {
+          "name": "Tucked",
+          "description": "Bulbs tucked out of sight: still paintable, but repeating patterns skip them."
+        },
+        "cord": {
+          "name": "Cord",
+          "description": "A run with no bulbs (an extension cord)."
+        }
+      }
+    },
     "play_show": {
       "name": "Play show",
       "description": "Plays a light show along with its song. Anything else sent to the light stops it.",
