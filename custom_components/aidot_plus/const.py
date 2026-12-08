@@ -29,6 +29,8 @@ SERVICE_SAVE_LOOK = "save_look"
 SERVICE_APPLY_LOOK = "apply_look"
 SERVICE_DELETE_LOOK = "delete_look"
 SERVICE_SET_LAYOUT = "set_layout"
+SERVICE_ADD_SECTION = "add_section"
+ATTR_POSITION = "position"
 
 WS_DEVICES = "aidot_plus/devices"
 

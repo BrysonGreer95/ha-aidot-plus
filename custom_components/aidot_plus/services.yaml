@@ -107,6 +107,53 @@ set_layout:
     sections:
       selector:
         object:
+add_section:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    position:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 20
+          mode: box
+    name:
+      required: true
+      selector:
+        text:
+    count:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 255
+          mode: box
+    direction:
+      default: right
+      selector:
+        select:
+          options:
+            - right
+            - left
+            - up
+            - down
+            - up-right
+            - down-right
+            - up-left
+            - down-left
+    hidden:
+      default: false
+      selector:
+        boolean:
+    cord:
+      default: false
+      selector:
+        boolean:
 play_show:
   fields:
     entity_id:

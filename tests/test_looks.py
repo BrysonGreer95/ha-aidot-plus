@@ -168,3 +168,78 @@ async def test_looks_survive_a_restart(hass: HomeAssistant, hass_storage) -> Non
     await call(hass, "save_look", name="Keep", colors=["red"])
     await hass.data[DOMAIN].store._store.async_save(hass.data[DOMAIN].store.data)
     assert hass_storage[DOMAIN]["data"]["looks"]["911a45ce"][0]["name"] == "Keep"
+
+
+async def test_add_a_strand_at_the_start_keeps_looks_on_their_bulbs(hass: HomeAssistant) -> None:
+    """A new strand plugged in ahead of the old first one: every old bulb moves down the chain,
+    so saved looks get the new bulbs (off) in front and keep their colors on the old ones."""
+    _, device_client, _ = await setup(hass)  # controller drives 4 lights in these tests
+    await call(
+        hass,
+        "set_layout",
+        lights=2,
+        sections=[
+            {"name": "Tucked start", "count": 1, "hidden": True},
+            {"name": "Bottom eave", "count": 1},
+        ],
+    )
+    await call(hass, "save_look", name="Candy cane", colors=["warm_white", "red"])
+
+    await call(hass, "add_section", name="Left corner", count=2, direction="down")
+
+    plus = hass.data[DOMAIN]
+    layout = plus.store.layout("911a45ce", 4)
+    assert layout["lights"] == 4
+    assert [s["name"] for s in layout["sections"]] == ["Left corner", "Tucked start", "Bottom eave"]
+    assert layout["sections"][0]["direction"] == "down"
+    assert plus.store.look("911a45ce", "Candy cane")["pixels"] == [OFF, OFF, WARM, RED]
+
+    await call(hass, "apply_look", name="Candy cane")
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [OFF, OFF, WARM, RED]
+    await call(hass, "set_pattern", colors=["red"])  # repeats skip the tucked bulb
+    assert canvas_pixels(device_client.sent[-1]["colorSync"]) == [RED, RED, OFF, RED]
+
+
+async def test_add_a_section_mid_chain_and_a_cord(hass: HomeAssistant) -> None:
+    await setup(hass)
+    await call(
+        hass,
+        "set_layout",
+        lights=2,
+        sections=[{"name": "A", "count": 1}, {"name": "B", "count": 1}],
+    )
+    await call(hass, "save_look", name="Two", colors=["red", "warm_white"])
+    await call(hass, "add_section", name="Mid", count=1, position=1)
+    await call(hass, "add_section", name="Cord", count=5, position=3, cord=True)
+
+    plus = hass.data[DOMAIN]
+    layout = plus.store.layout("911a45ce", 4)
+    assert layout["lights"] == 3  # the cord adds no bulbs
+    assert [s["name"] for s in layout["sections"]] == ["A", "Mid", "B", "Cord"]
+    assert plus.store.look("911a45ce", "Two")["pixels"] == [RED, OFF, WARM]
+
+
+@pytest.mark.parametrize(
+    ("data", "match"),
+    [
+        ({"name": "Too many", "count": 3}, "controller drives 4"),
+        ({"name": "Far", "count": 1, "position": 5}, "Position must be 0-2"),
+    ],
+)
+async def test_bad_sections_are_refused_and_change_nothing(
+    hass: HomeAssistant, data, match
+) -> None:
+    await setup(hass)
+    await call(
+        hass,
+        "set_layout",
+        lights=2,
+        sections=[{"name": "A", "count": 1}, {"name": "B", "count": 1}],
+    )
+    await call(hass, "save_look", name="Two", colors=["red", "warm_white"])
+    with pytest.raises(ServiceValidationError, match=match):
+        await call(hass, "add_section", **data)
+
+    plus = hass.data[DOMAIN]
+    assert plus.store.layout("911a45ce", 4)["lights"] == 2
+    assert plus.store.look("911a45ce", "Two")["pixels"] == [RED, WARM]
