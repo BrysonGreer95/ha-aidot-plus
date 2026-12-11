@@ -6,18 +6,26 @@ one connection per controller. Patterns and looks go over the local network.
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from collections.abc import Callable
+import contextlib
 from datetime import timedelta
 import logging
 from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, Platform
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.const import ATTR_ENTITY_ID, STATE_ON, Platform
+from homeassistant.core import Context, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.helpers.service import async_get_all_descriptions
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.color import color_name_to_rgb
 import voluptuous as vol
@@ -48,13 +56,23 @@ from .const import (
     SERVICE_DELETE_LOOK,
     SERVICE_PLAY_SHOW,
     SERVICE_RELOGIN,
+    SERVICE_RUN_SCENE,
     SERVICE_SAVE_LOOK,
     SERVICE_SET_LAYOUT,
     SERVICE_SET_PATTERN,
     SERVICE_STOP_SHOW,
     WS_DEVICES,
 )
-from .pattern import MAX_BULBS, PatternError, build_canvas, parse_color, to_hex
+from .pattern import (
+    MAX_BULBS,
+    PatternError,
+    canvas_hex,
+    extend_pattern,
+    parse_color,
+    place,
+    to_hex,
+)
+from .scenes import LOOK_PREFIX, build_menu, look_id, menu_has, script_looks, split_id
 from .show import SHOWS
 from .showrunner import ShowRun, ShowRunner
 from .store import DIRECTIONS, LookStore, StoreError
@@ -125,6 +143,16 @@ PLAY_SHOW_SCHEMA = vol.Schema(
     }
 )
 STOP_SHOW_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
+RUN_SCENE_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_ENTITY_ID): cv.entity_id, vol.Required("scene"): cv.string}
+)
+
+# A light's own state change this soon after we sent a canvas is our own echo.
+OWN_ECHO_SECONDS = 3.0
+# How often the Look selector may publish the lights' colors while they change.
+LIVE_PUBLISH_SECONDS = 1.5
+# Contexts of recent scene runs, so their own sends don't count as "something else".
+SCENE_CONTEXTS = 20
 
 Pixel = tuple[int, int, int, int, int]
 
@@ -140,6 +168,15 @@ class AidotPlus:
         self.store = LookStore(hass)
         self.shows = ShowRunner(hass)
         self.loaded = False
+        # What each light shows right now, as far as we know: one 10-digit color per
+        # installed light, or None after something else changed it.
+        self.live: dict[str, dict[str, Any]] = {}
+        # Menu id of the scene picked last per light, until something else changes it.
+        self.scene: dict[str, str] = {}
+        self._sent_at: dict[str, float] = {}
+        self._scene_contexts: OrderedDict[str, str] = OrderedDict()
+        self._live_listeners: dict[str, list[Callable[[], None]]] = {}
+        self._live_timers: dict[str, Callable[[], None]] = {}
 
     @callback
     def attach_all(self) -> None:
@@ -215,12 +252,12 @@ class AidotPlus:
         device_coordinator, device_client = self.device_for(entity_id)
         dev_id = self.entity_for(entity_id).unique_id
         count = bulb_count or self.bulb_count
+        installed = self.store.installed(dev_id, count)
         if exact:
-            installed = self.store.installed(dev_id, count)
             off = (0, 0, 0, 0, 0)
             pixels = [pixels[i] if i < len(pixels) and i < installed else off for i in range(count)]
         try:
-            canvas = build_canvas(
+            placed = place(
                 pixels,
                 count,
                 repeat=repeat,
@@ -229,6 +266,7 @@ class AidotPlus:
             )
         except PatternError as err:
             raise ServiceValidationError(str(err)) from err
+        canvas = canvas_hex(placed)
         attrs: dict[str, Any] = {"OnOff": 1, "EffectMode": CANVAS_EFFECT_MODE, "colorSync": canvas}
         if brightness_pct is not None:
             attrs["Dimming"] = brightness_pct
@@ -239,10 +277,124 @@ class AidotPlus:
         status.effect = ""
         if brightness_pct is not None:
             status.dimming = round(brightness_pct * 255 / 100)
+        self._sent_at[entity_id] = self.hass.loop.time()
         device_coordinator.async_set_updated_data(status)
         self.store.set_current(dev_id, look)
+        self.set_live(
+            entity_id,
+            [to_hex(p) for p in placed[:installed]],
+            brightness_pct if brightness_pct is not None else round(status.dimming * 100 / 255),
+            show=from_show,
+        )
 
-    def devices(self) -> list[dict[str, Any]]:
+    # -- What the lights show now -------------------------------------------------
+
+    @callback
+    def set_live(
+        self, entity_id: str, pixels: list[str] | None, brightness_pct: int | None, show=False
+    ) -> None:
+        """Remember what a light shows and tell the Look selector (at most every 1.5 s)."""
+        self.live[entity_id] = {
+            "pixels": pixels,
+            "brightness_pct": brightness_pct,
+            "show": show,
+        }
+        if entity_id in self._live_timers:
+            return  # published when the quiet period ends
+        for listener in list(self._live_listeners.get(entity_id, [])):
+            listener()
+        self._live_timers[entity_id] = async_call_later(
+            self.hass, LIVE_PUBLISH_SECONDS, lambda _now: self._flush(entity_id)
+        )
+
+    @callback
+    def _flush(self, entity_id: str) -> None:
+        """End the quiet period; publish once more in case it changed meanwhile."""
+        self._live_timers.pop(entity_id, None)
+        for listener in list(self._live_listeners.get(entity_id, [])):
+            listener()
+
+    @callback
+    def listen_live(self, entity_id: str, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` when the light's known colors change."""
+        self._live_listeners.setdefault(entity_id, []).append(listener)
+
+        @callback
+        def remove() -> None:
+            self._live_listeners[entity_id].remove(listener)
+
+        return remove
+
+    @callback
+    def light_changed(self, event: Event) -> None:
+        """A light changed outside AiDot Plus: the colors we sent may no longer be on it."""
+        entity_id = event.data["entity_id"]
+        new = event.data.get("new_state")
+        old = event.data.get("old_state")
+        if new is None:
+            return
+        echo = self.hass.loop.time() - self._sent_at.get(entity_id, -1e9) < OWN_ECHO_SECONDS
+        if echo and new.state == STATE_ON:
+            return
+        if not self.from_scene(event.context):
+            self.scene.pop(entity_id, None)
+        known = self.live.get(entity_id, {})
+        if new.state != STATE_ON:
+            self.set_live(entity_id, [], None)
+            return
+        brightness = new.attributes.get("brightness")
+        pct = round(brightness * 100 / 255) if isinstance(brightness, (int, float)) else None
+        same_look = (
+            old is not None
+            and old.state == STATE_ON
+            and {k: v for k, v in old.attributes.items() if k != "brightness"}
+            == {k: v for k, v in new.attributes.items() if k != "brightness"}
+        )
+        if same_look and known.get("pixels"):
+            self.set_live(entity_id, known["pixels"], pct)
+            return
+        with contextlib.suppress(ServiceValidationError):
+            self.store.set_current(self.entity_for(entity_id).unique_id, None)
+        self.set_live(entity_id, None, pct)
+
+    # -- Scenes ---------------------------------------------------------------------
+
+    @callback
+    def remember_scene_context(self, context: Context, entity_id: str) -> None:
+        """Sends made under this context belong to the scene just picked."""
+        self._scene_contexts[context.id] = entity_id
+        while len(self._scene_contexts) > SCENE_CONTEXTS:
+            self._scene_contexts.popitem(last=False)
+
+    def from_scene(self, context: Context | None) -> bool:
+        """Whether a change came from a scene run through ``run_scene``."""
+        return context is not None and (
+            context.id in self._scene_contexts or context.parent_id in self._scene_contexts
+        )
+
+    async def async_menus(self) -> dict[str, list[dict[str, str]]]:
+        """The scene menu per light: script looks for it, then saved looks."""
+        descriptions = await async_get_all_descriptions(self.hass)
+        scripts = descriptions.get("script", {})
+        return {
+            entity.entity_id: build_menu(
+                script_looks(scripts, entity.entity_id), self.store.looks(entity.unique_id)
+            )
+            for entity in self.lights()
+        }
+
+    def current_scene(self, entity_id: str, dev_id: str) -> str | None:
+        """The menu item that's on now, if any."""
+        if entity_id in self.scene:
+            return self.scene[entity_id]
+        look = self.store.current(dev_id)
+        return look_id(look) if look else None
+
+    def look_entity(self, dev_id: str) -> str | None:
+        """Entity id of the light's Look selector."""
+        return er.async_get(self.hass).async_get_entity_id("select", DOMAIN, f"{dev_id}_look")
+
+    def devices(self, menus: dict[str, list[dict[str, str]]] | None = None) -> list[dict[str, Any]]:
         """Everything the Eave Lights app needs, per AiDot light."""
         out = []
         for entity in sorted(self.lights(), key=lambda e: e.entity_id):
@@ -260,6 +412,10 @@ class AidotPlus:
                     "current_look": self.store.current(dev_id),
                     "shows": [{"key": s.key, "title": s.title} for s in SHOWS.values()],
                     "show": self.shows.playing(entity.entity_id),
+                    "scenes": (menus or {}).get(entity.entity_id, []),
+                    "scene": self.current_scene(entity.entity_id, dev_id),
+                    "live": self.live.get(entity.entity_id),
+                    "look_entity": self.look_entity(dev_id),
                 }
             )
         return out
@@ -273,22 +429,29 @@ def _pixels(colors: list[Any]) -> list[Pixel]:
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_DEVICES})
-@callback
-def ws_devices(
+@websocket_api.async_response
+async def ws_devices(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """AiDot lights with their layout and looks. Any signed-in user."""
+    """AiDot lights with their layout, looks and scene menu. Any signed-in user."""
     plus: AidotPlus = hass.data[DOMAIN]
-    connection.send_result(msg["id"], plus.devices())
+    connection.send_result(msg["id"], plus.devices(await plus.async_menus()))
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the actions and the websocket command."""
     plus = hass.data[DOMAIN] = AidotPlus(hass)
 
+    @callback
+    def picked_something_else(call: ServiceCall, entity_id: str) -> None:
+        """A pattern or look sent outside a scene run ends that scene."""
+        if not plus.from_scene(call.context):
+            plus.scene.pop(entity_id, None)
+
     async def set_pattern(call: ServiceCall) -> None:
         pixels = _pixels(call.data[ATTR_COLORS])
         for entity_id in call.data[ATTR_ENTITY_ID]:
+            picked_something_else(call, entity_id)
             await plus.async_send(
                 entity_id,
                 pixels,
@@ -315,15 +478,53 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         look = plus.store.look(dev_id, call.data[ATTR_NAME])
         if look is None:
             raise ServiceValidationError(f"No look named {call.data[ATTR_NAME]}.")
-        # Looks hold one color per physical light, tucked bulbs included. Send them exactly:
-        # a look saved for fewer lights leaves the rest off instead of repeating.
+        picked_something_else(call, entity_id)
+        await send_look(entity_id, dev_id, look)
+
+    async def send_look(
+        entity_id: str, dev_id: str, look: dict[str, Any], from_show: bool = False
+    ) -> None:
+        """Looks hold one color per physical light, tucked bulbs included, sent exactly.
+        A look saved before lights were added carries its repeat on over the new ones."""
+        pixels = extend_pattern(
+            _pixels(look["pixels"]), plus.store.installed(dev_id, plus.bulb_count)
+        )
         await plus.async_send(
             entity_id,
-            _pixels(look["pixels"]),
+            pixels,
             brightness_pct=look.get("brightness_pct"),
             look=look["name"],
             exact=True,
+            from_show=from_show,
         )
+
+    async def run_scene(call: ServiceCall) -> None:
+        """Run one item of the light's scene menu: a saved look or a script's look."""
+        entity_id = call.data[ATTR_ENTITY_ID]
+        dev_id = plus.entity_for(entity_id).unique_id
+        scene = call.data["scene"]
+        menu = (await plus.async_menus()).get(entity_id, [])
+        if scene.startswith(LOOK_PREFIX):
+            look = plus.store.look(dev_id, scene[len(LOOK_PREFIX) :])
+            if look is None:
+                raise ServiceValidationError(f"No look named {scene[len(LOOK_PREFIX) :]}.")
+            plus.remember_scene_context(call.context, entity_id)
+            await send_look(entity_id, dev_id, look)
+            plus.scene[entity_id] = look_id(look["name"])
+            return
+        if not menu_has(menu, scene):
+            raise ServiceValidationError(f"{scene} isn't in the scene menu for {entity_id}.")
+        script, value = split_id(scene)
+        plus.remember_scene_context(call.context, entity_id)
+        plus.scene[entity_id] = scene
+        await hass.services.async_call(
+            "script",
+            script.removeprefix("script."),
+            {"look": value, "lights": [entity_id]},
+            blocking=True,
+            context=call.context,
+        )
+        plus.scene[entity_id] = scene  # a step of the script may have cleared it
 
     async def delete_look(call: ServiceCall) -> None:
         dev_id = plus.entity_for(call.data[ATTR_ENTITY_ID]).unique_id
@@ -367,14 +568,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         dev_id = plus.entity_for(entity_id).unique_id
         look = plus.store.look(dev_id, previous) if previous else None
         if look is not None:
-            await plus.async_send(
-                entity_id,
-                _pixels(look["pixels"]),
-                brightness_pct=look.get("brightness_pct"),
-                look=look["name"],
-                exact=True,
-                from_show=True,
-            )
+            await send_look(entity_id, dev_id, look, from_show=True)
             return
         await hass.services.async_call(
             "light",
@@ -430,6 +624,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(DOMAIN, SERVICE_ADD_SECTION, add_section, schema=ADD_SECTION_SCHEMA)
     register(DOMAIN, SERVICE_PLAY_SHOW, play_show, schema=PLAY_SHOW_SCHEMA)
     register(DOMAIN, SERVICE_STOP_SHOW, stop_show, schema=STOP_SHOW_SCHEMA)
+    register(DOMAIN, SERVICE_RUN_SCENE, run_scene, schema=RUN_SCENE_SCHEMA)
     register(DOMAIN, SERVICE_RELOGIN, relogin)
     websocket_api.async_register_command(hass, ws_devices)
     return True
@@ -448,6 +643,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await plus.store.async_load()  # once: a reload mustn't drop a pending save
         plus.loaded = True
     plus.attach_all()
+    entry.async_on_unload(
+        async_track_state_change_event(
+            hass, [light.entity_id for light in plus.lights()], plus.light_changed
+        )
+    )
     entry.async_on_unload(
         async_track_time_interval(hass, lambda _now: plus.attach_all(), ATTACH_INTERVAL)
     )

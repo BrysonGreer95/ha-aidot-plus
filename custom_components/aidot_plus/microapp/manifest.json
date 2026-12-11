@@ -2,8 +2,8 @@
   "manifest_version": 1,
   "id": "eave-lights",
   "name": "Eave Lights",
-  "version": "0.3.1",
-  "description": "Design looks light by light and play shows with a song",
+  "version": "0.4.0",
+  "description": "Pick a scene, design looks light by light and play shows with a song",
   "entry": "index.html",
   "icon": "icon.svg",
   "requires": {
@@ -14,7 +14,8 @@
   "permissions": {
     "entities": [
       "light.*",
-      "media_player.*"
+      "media_player.*",
+      "select.*_look"
     ],
     "services": [
       "aidot_plus.set_pattern",
@@ -23,7 +24,8 @@
       "aidot_plus.delete_look",
       "aidot_plus.set_layout",
       "aidot_plus.play_show",
-      "aidot_plus.stop_show"
+      "aidot_plus.stop_show",
+      "aidot_plus.run_scene"
     ],
     "websocket": [
       "aidot_plus/devices"

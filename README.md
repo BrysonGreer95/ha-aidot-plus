@@ -5,7 +5,8 @@ Home Assistant add-on for Linkind permanent outdoor lights on the core [AiDot in
 - **Per-light patterns** over the local network (`aidot_plus.set_pattern`).
 - **Login that heals itself.** When AiDot expires the cloud login, it logs in again and retries, so built-in effects keep working.
 - **Saved looks and the roofline layout**, stored in Home Assistant: `save_look`, `apply_look`, `delete_look`, `set_layout`, `add_section`, and a **Look** selector per light (`select.eave_lights_look`) so automations, scripts and voice assistants can pick a look.
-- **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): paint the roofline light by light, send it to the house with Apply (or turn on Auto update), and save looks. A full-screen editor turns sideways on a phone. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
+- **One scene menu per light** (`aidot_plus.run_scene`): saved looks plus the looks of any script that lists the light, like a Light scenes script. The Eave Lights app and the GreerHome panel and phone app all show this same menu.
+- **Eave Lights micro app** (in `custom_components/aidot_plus/microapp/`): pick a scene from the menu at the top and it goes on at once; paint the roofline light by light and send it with Apply (or turn on Auto update), both under the roofline; and save looks. The roofline shows the bulbs as they are on the house. A full-screen editor turns sideways on a phone. It opens in any [Micro Apps](https://github.com/BrysonGreer95/ha-microapps) host, like the GreerHome panel and phone app. Installing AiDot Plus installs it.
 - **Quiet logs.** The library writes every packet (with the light's local password) to the log at WARNING. This drops those to ERROR.
 
 It reuses the core integration's connection to each controller, so there's still one connection per controller. Tested against controller model `LK.light.A002015` on HA 2026.11.
@@ -45,7 +46,22 @@ data:
   name: Candy cane
 ```
 
-Or `select.select_option` on `select.eave_lights_look`. Looks store one color per light (`"rrggbbccww"`), so a look saved before you add lights leaves the new ones off until you edit it.
+Or `select.select_option` on `select.eave_lights_look`. Looks store one color per light (`"rrggbbccww"`). A look saved before you added lights carries its repeat on over the new ones (red, red, green, green, white keeps going), on the house and in the app.
+
+The Look selector also has `live_known`, `live_pixels` (one color per installed light, as on the house now) and `live_brightness_pct`. Something outside AiDot Plus, like a built-in effect, sets `live_known` to false. The recorder leaves these out.
+
+## Scenes
+
+`aidot_plus/devices` lists a `scenes` menu per light. It holds the looks of every script whose `lights` field lists the light (an entity selector with `include_entities`) and that has a `look` select, then the saved looks those don't already cover. A label like `Christmas: Classic` goes under Christmas as Classic; one with no colon goes under Scenes. `scene` is the item on now.
+
+```yaml
+action: aidot_plus.run_scene
+data:
+  entity_id: light.eave_lights
+  scene: script.light_scenes/christmas   # or look/Candy cane
+```
+
+A script's look runs the script with `look` and `lights: [the light]`. Only items on the menu run.
 
 ## Layout
 

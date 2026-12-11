@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Eave Lights</title>
   <link rel="icon" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=0.3.1" />
+  <link rel="stylesheet" href="styles.css?v=0.4.0" />
 </head>
 <body>
   <main id="app" class="app" aria-busy="true">
@@ -15,11 +15,11 @@
         <p id="status" class="status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Connecting…</span></p>
       </div>
       <div class="top-right">
-        <button type="button" class="btn primary" id="apply" disabled>Apply</button>
-        <label class="live" title="Send changes to the house as you paint, without pressing Apply">
-          <input id="live" type="checkbox" />
-          <span class="live-track" aria-hidden="true"><span class="live-dot"></span></span>
-          <span>Auto update</span>
+        <label class="scene-pick">
+          <span>Scene</span>
+          <select id="scene" class="scene" aria-label="Scene" disabled>
+            <option value="">Loading…</option>
+          </select>
         </label>
       </div>
     </header>
@@ -30,6 +30,14 @@
       </div>
       <div class="stage-foot">
         <div id="sections" class="sections" role="radiogroup" aria-label="Editing"></div>
+        <div class="stage-actions">
+          <label class="live" title="Send your painting to the house as you go, without pressing Apply">
+            <input id="live" type="checkbox" />
+            <span class="live-track" aria-hidden="true"><span class="live-dot"></span></span>
+            <span>Auto update</span>
+          </label>
+          <button type="button" class="btn primary" id="apply" disabled>Apply</button>
+        </div>
         <button type="button" id="full-open" class="zoom" aria-label="Full screen editor" title="Full screen">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
@@ -135,6 +143,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="app.js?v=0.3.1"></script>
+  <script type="module" src="app.js?v=0.4.0"></script>
 </body>
 </html>

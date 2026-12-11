@@ -204,11 +204,18 @@ export function fillVisible(pixels, mask, color) {
   return pixels.map((p, i) => (mask[i] === false ? p : color));
 }
 
-/** Pixels resized to `count` lights: extra lights are warm white, missing ones dropped. */
+/**
+ * Pixels resized to `count` lights. A look saved before lights were added carries its repeat on
+ * over the new ones, as the integration sends it (red, red, green, green, white keeps going); a
+ * look with no repeat starts over. Longer looks are cut. Nothing at all becomes warm white.
+ */
 export function fit(pixels, count) {
-  const out = pixels.slice(0, count);
-  while (out.length < count) out.push(WARM_WHITE);
-  return out;
+  const n = pixels.length;
+  if (n === 0) return Array(count).fill(WARM_WHITE);
+  if (n >= count) return pixels.slice(0, count);
+  let period = 1;
+  while (period < n && !pixels.every((p, i) => p === pixels[i % period])) period += 1;
+  return Array.from({ length: count }, (_, i) => pixels[i % period]);
 }
 
 /** The parts of a roofline a section can be. Cord is a stretch of wire with no bulbs. */

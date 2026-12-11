@@ -198,3 +198,17 @@ stop_show:
         entity:
           integration: aidot
           domain: light
+
+run_scene:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: aidot
+          domain: light
+    scene:
+      required: true
+      example: look/Christmas classic
+      selector:
+        text:

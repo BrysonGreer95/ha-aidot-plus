@@ -206,6 +206,20 @@
           "description": "The AiDot permanent light."
         }
       }
+    },
+    "run_scene": {
+      "name": "Run scene",
+      "description": "Puts one item of the light's scene menu on it: a saved look, or a look from a script that lists this light (like Light scenes). The Eave Lights app and wall panel use this menu.",
+      "fields": {
+        "entity_id": {
+          "name": "Light",
+          "description": "The AiDot permanent light."
+        },
+        "scene": {
+          "name": "Scene",
+          "description": "The menu item's id from aidot_plus/devices: look/<look name>, or <script entity id>/<look value>."
+        }
+      }
     }
   },
   "entity": {

@@ -173,6 +173,40 @@ h2 {
   gap: 12px;
 }
 
+.scene-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.scene {
+  height: 44px;
+  min-width: 200px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Apply and Auto update belong to painting, so they sit with the roofline. */
+.stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  color: #eef1f6;
+}
+
+.stage-actions ~ .zoom {
+  margin-left: 0;
+}
+
 #apply {
   min-height: 40px;
 }
@@ -872,6 +906,17 @@ body.is-full {
   }
 
   .top {
+    flex-wrap: wrap;
+  }
+
+  .top-right,
+  .scene-pick,
+  .scene {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stage-foot {
     flex-wrap: wrap;
   }
 
