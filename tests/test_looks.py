@@ -102,7 +102,8 @@ async def test_save_apply_and_select_a_look(
 
     await call(hass, "apply_look", name="candy CANE")
     sent = device_client.sent[-1]
-    assert canvas_pixels(sent["colorSync"]) == [RED, WARM, RED, OFF]  # exact, not repeated
+    # Saved for 3 lights, so its red/warm repeat carries on over the 4th.
+    assert canvas_pixels(sent["colorSync"]) == [RED, WARM, RED, WARM]
     assert sent["Dimming"] == 60
     assert hass.states.get(SELECT).state == "Candy cane"
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 import re
+from typing import Any
 
 Pixel = tuple[int, int, int, int, int]
 
@@ -83,21 +84,31 @@ def to_hex(pixel: Pixel) -> str:
     return bytes(pixel).hex()
 
 
-def build_canvas(
+def extend_pattern(pixels: Sequence[Any], count: int) -> list[Any]:
+    """A look stretched to ``count`` lights by carrying on its repeat.
+
+    Looks saved before lights were added are shorter than the strand. The
+    shortest repeat that matches the whole look keeps going (red, red, green,
+    green, white carries on from where it stopped); a look with no repeat
+    starts over from its first light. Longer looks are cut to ``count``.
+    """
+    n = len(pixels)
+    if n == 0 or n >= count:
+        return list(pixels[:count])
+    period = next(
+        p for p in range(1, n + 1) if all(pixels[i] == pixels[i % p] for i in range(p, n))
+    )
+    return [pixels[i % period] for i in range(count)]
+
+
+def place(
     colors: Sequence[Pixel],
     bulb_count: int,
     repeat: int = 1,
     offset: int = 0,
     active: Sequence[bool] | None = None,
-) -> str:
-    """Tile ``colors`` across the strand and return the colorSync hex string.
-
-    ``repeat`` is how many lights in a row share each color. ``offset`` shifts
-    the whole pattern that many lights along the strand, so stepping it makes
-    a chase. ``active`` marks the lights a pattern may use (installed and not
-    hidden); the others are sent off, and the pattern runs over the active ones
-    only, so it starts at the first light anyone can see.
-    """
+) -> list[Pixel]:
+    """The color each physical light gets, as ``build_canvas`` sends it."""
     if not colors:
         raise PatternError("A pattern needs at least one color.")
     if not 1 <= bulb_count <= MAX_BULBS:
@@ -115,7 +126,29 @@ def build_canvas(
         position = (seen - offset) % period
         pixels.append(colors[position // repeat])
         seen += 1
+    return pixels
 
-    header = bytes((0x01, bulb_count, 0x00))
+
+def build_canvas(
+    colors: Sequence[Pixel],
+    bulb_count: int,
+    repeat: int = 1,
+    offset: int = 0,
+    active: Sequence[bool] | None = None,
+) -> str:
+    """Tile ``colors`` across the strand and return the colorSync hex string.
+
+    ``repeat`` is how many lights in a row share each color. ``offset`` shifts
+    the whole pattern that many lights along the strand, so stepping it makes
+    a chase. ``active`` marks the lights a pattern may use (installed and not
+    hidden); the others are sent off, and the pattern runs over the active ones
+    only, so it starts at the first light anyone can see.
+    """
+    return canvas_hex(place(colors, bulb_count, repeat, offset, active))
+
+
+def canvas_hex(pixels: Sequence[Pixel]) -> str:
+    """The colorSync string for one color per physical light."""
+    header = bytes((0x01, len(pixels), 0x00))
     body = b"".join(bytes(pixel) for pixel in pixels)
     return (header + body).hex()

@@ -1,10 +1,15 @@
 """A Look selector per AiDot light: pick a saved look to put it on the lights.
 
 Lets automations, scripts, dashboards and voice assistants use looks without
-knowing anything about patterns.
+knowing anything about patterns. It also carries what the lights show right now
+(``live_pixels``, one 10-digit color per installed light, or none when something
+outside AiDot Plus set them), so the Eave Lights app can draw the real bulbs.
+Those attributes change often, so the recorder leaves them out.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
@@ -31,6 +36,7 @@ class LookSelect(SelectEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "look"
     _attr_icon = "mdi:palette"
+    _unrecorded_attributes = frozenset({"live_pixels", "live_known", "live_brightness_pct"})
 
     def __init__(self, plus, light_entity_id: str, dev_id: str) -> None:
         """Attach to the same device as the light."""
@@ -43,6 +49,7 @@ class LookSelect(SelectEntity):
     async def async_added_to_hass(self) -> None:
         """Follow look changes."""
         self.async_on_remove(self._plus.store.listen(self._changed))
+        self.async_on_remove(self._plus.listen_live(self._light, self._changed))
 
     @callback
     def _changed(self) -> None:
@@ -58,6 +65,17 @@ class LookSelect(SelectEntity):
         """The look applied last, if it's still saved."""
         current = self._plus.store.current(self._dev_id)
         return current if current in self.options else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What the lights show now, when AiDot Plus knows."""
+        live = self._plus.live.get(self._light) or {}
+        pixels = live.get("pixels")
+        return {
+            "live_known": pixels is not None,
+            "live_pixels": pixels or [],
+            "live_brightness_pct": live.get("brightness_pct"),
+        }
 
     @property
     def available(self) -> bool:

@@ -58,8 +58,13 @@ test("css colors become light colors", () => {
 
 test("stripes and fit", () => {
   assert.deepEqual(stripes(["a", "b"], 2, 5), ["a", "a", "b", "b", "a"]);
-  assert.deepEqual(fit(["a"], 3), ["a", WARM_WHITE, WARM_WHITE]);
+  assert.deepEqual(fit(["a"], 3), ["a", "a", "a"]);
   assert.deepEqual(fit(["a", "b", "c"], 2), ["a", "b"]);
+  assert.deepEqual(fit([], 2), [WARM_WHITE, WARM_WHITE]);
+  // Strand 7 of the house: a look saved for 72 lights carries its repeat on to 84.
+  const look = Array.from({ length: 72 }, (_, i) => ["r", "r", "g", "g", "w", "w"][i % 6]);
+  assert.deepEqual(fit(look, 84).slice(72), ["r", "r", "g", "g", "w", "w", "r", "r", "g", "g", "w", "w"]);
+  assert.deepEqual(fit(["a", "b", "c", "a"], 6), ["a", "b", "c", "a", "b", "c"]);
 });
 
 test("layout checks", () => {

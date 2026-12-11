@@ -1,5 +1,6 @@
-// Eave Lights: paint the roofline light by light, save looks, and see it live on the house.
-// Talks to Home Assistant only through the Micro Apps host (aidot_plus/devices and aidot_plus.* actions).
+// Eave Lights: pick a scene, paint the roofline light by light, save looks, and see the real bulbs.
+// Talks to Home Assistant only through the Micro Apps host (aidot_plus/devices, aidot_plus.* actions
+// and the light's Look selector, which carries the colors on the bulbs right now).
 
 import { connect } from "/microapps/_sdk/microapps-sdk.js";
 import {
@@ -18,12 +19,12 @@ import {
   sectionRanges,
   stripes,
   viewBoxFor,
-} from "./lights.js?v=0.3.1";
+} from "./lights.js?v=0.4.0";
 
 // The files are fetched as app.js?v=…, styles.css?v=… and lights.js?v=…, so a phone or a proxy
 // on the way (like a Cloudflare tunnel) that kept the old files can't mix them with a new page.
 // Raise it with manifest.json's version; microapp-tests check that they match.
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 
 const $ = (id) => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
@@ -34,6 +35,8 @@ const HISTORY = 30;
 const ZOOM_BELOW = 22;
 // A touch paints the nearest light within this many screen pixels.
 const REACH = 18;
+// After painting, the bulbs' own colors wait this long before they may redraw the roofline.
+const QUIET_AFTER_EDIT = 2500;
 
 const state = {
   app: null,
@@ -54,6 +57,8 @@ const state = {
   mask: [],
   zoomed: false,
   scope: -1, // section being edited, or -1 for the whole roofline
+  watch: null, // stops following the bulbs
+  editedAt: 0,
 };
 
 let liveTimer;
@@ -103,25 +108,75 @@ async function openDevice() {
   const d = state.device;
   const draft = await state.app.storage.get(`draft:${d.entity_id}`).catch(() => null);
   const current = d.looks.find((l) => l.name === d.current_look);
-  const start = draft?.pixels || current?.pixels || [];
+  // The bulbs as they are now come first; then the look that's on; then the last painting.
+  const live = d.live?.pixels;
+  const start = live ?? current?.pixels ?? draft?.pixels ?? [];
   state.mask = activeMask(d.layout.sections);
-  state.pixels = fit(start.length ? start : [WARM_WHITE], d.layout.lights);
-  if (!start.length) state.pixels.fill(WARM_WHITE);
-  state.brightness = draft?.brightness ?? current?.brightness_pct ?? 80;
+  state.pixels = live && live.length === 0 ? Array(d.layout.lights).fill(OFF) : fit(start, d.layout.lights);
+  state.brightness = d.live?.brightness_pct ?? current?.brightness_pct ?? draft?.brightness ?? 80;
   state.history = [];
   state.pending = false;
   state.pendingLook = null;
   updateApply();
-  $("brightness").value = state.brightness;
-  $("brightness-out").textContent = `${state.brightness}%`;
+  setBrightness(state.brightness);
   renderRoof();
+  renderScenes();
   renderLooks();
   renderShows();
   updateUndo();
-  setStatus(d.online ? `${d.layout.lights} lights` : `${d.name} is offline`, d.online ? "" : "warn");
+  setStatus(d.online ? onHouse() : `${d.name} is offline`, d.online ? "" : "warn");
+  follow();
+}
+
+function setBrightness(value) {
+  state.brightness = value;
+  $("brightness").value = value;
+  $("brightness-out").textContent = `${value}%`;
+}
+
+/** What the status line says the house shows. */
+function onHouse(lightState) {
+  const d = state.device;
+  const scene = (d.scenes || []).find((s) => s.id === d.scene);
+  if (lightState?.state === "off" || (d.live?.pixels && d.live.pixels.length === 0)) return "The lights are off";
+  if (scene) return `On the house: ${sceneName(scene)}`;
+  const effect = lightState?.attributes?.effect;
+  if (effect) return `On the house: the ${effect} effect`;
+  return `${d.layout.lights} lights`;
+}
+
+// ---- the bulbs as they are --------------------------------------------------
+
+/** Follow the light and its Look selector, so the roofline shows the real bulbs. */
+function follow() {
+  if (state.watch) state.watch();
+  state.watch = null;
+  const d = state.device;
+  const ids = [d.entity_id, d.look_entity].filter(Boolean);
+  state.watch = state.app.subscribeEntities(ids, (states) => showBulbs(states[d.entity_id], states[d.look_entity]));
+}
+
+function showBulbs(light, look) {
+  const d = state.device;
+  if (!light || state.full) return;
+  // Unsent painting, or painting a moment ago, wins over what the bulbs report.
+  if (state.pending || Date.now() - state.editedAt < QUIET_AFTER_EDIT) return;
+  const known = look?.attributes?.live_known;
+  const pixels = look?.attributes?.live_pixels;
+  let next = null;
+  if (light.state === "off") next = Array(d.layout.lights).fill(OFF);
+  else if (known && Array.isArray(pixels) && pixels.length) next = fit(pixels, d.layout.lights);
+  if (next && next.join() !== state.pixels.join()) {
+    state.pixels = next;
+    paintDots();
+  }
+  const pct = look?.attributes?.live_brightness_pct;
+  if (light.state === "on" && typeof pct === "number" && pct !== state.brightness) setBrightness(pct);
+  if ($("status").dataset.tone !== "warn") setStatus(onHouse(light));
 }
 
 function changed({ send = true } = {}) {
+  state.editedAt = Date.now();
   paintDots();
   clearTimeout(draftTimer);
   const entity = state.device.entity_id;
@@ -543,6 +598,7 @@ function setupTools() {
     if (state.live && state.pending) apply();
     else setStatus(state.live ? "Changes go to the house as you paint" : "Changes wait for Apply");
   });
+  $("scene").addEventListener("change", (event) => runScene(event.target.value));
   $("device").addEventListener("change", async (event) => {
     state.device = state.devices.find((d) => d.entity_id === event.target.value);
     state.app.storage.set("device", state.device.entity_id).catch(() => {});
@@ -577,21 +633,61 @@ function renderLooks() {
         el("span", { class: "look-name", text: look.name }),
         strip,
       ]);
+      // Picking a look puts it on the house straight away; only painting waits for Apply.
       open.addEventListener("click", async () => {
         remember();
         state.pixels = fit(look.pixels, d.layout.lights);
-        if (look.brightness_pct) {
-          state.brightness = look.brightness_pct;
-          $("brightness").value = state.brightness;
-          $("brightness-out").textContent = `${state.brightness}%`;
-        }
+        if (look.brightness_pct) setBrightness(look.brightness_pct);
         changed({ send: false });
-        if (!state.live) markPending(look.name);
-        else await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: d.entity_id, name: look.name }), `${look.name} is on`);
+        clearPending();
+        await act(() => state.app.callService("aidot_plus", "apply_look", { entity_id: d.entity_id, name: look.name }), `${look.name} is on`);
       });
       return el("li", { class: `look ${d.current_look === look.name ? "is-current" : ""}` }, [open, remove]);
     }),
   );
+}
+
+function clearPending() {
+  clearTimeout(liveTimer);
+  state.pending = false;
+  state.pendingLook = null;
+  updateApply();
+}
+
+// ---- scenes -----------------------------------------------------------------
+
+function sceneName(item) {
+  return item.group === "Scenes" || item.group === "Looks" ? item.label : `${item.group}: ${item.label}`;
+}
+
+/** The light's scene menu, the same one the wall panel and iPhone app show, grouped. */
+function renderScenes() {
+  const d = state.device;
+  const picker = $("scene");
+  const items = d.scenes || [];
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.group)) groups.set(item.group, []);
+    groups.get(item.group).push(item);
+  }
+  const current = items.some((i) => i.id === d.scene) ? d.scene : "";
+  picker.replaceChildren(
+    el("option", { value: "", text: items.length ? (current ? "Pick a scene" : "Custom") : "No scenes yet", disabled: true }),
+    ...[...groups].map(([group, list]) =>
+      el("optgroup", { label: group }, list.map((item) => el("option", { value: item.id, text: item.label }))),
+    ),
+  );
+  picker.value = current;
+  picker.disabled = items.length === 0 || !d.online;
+}
+
+async function runScene(id) {
+  const d = state.device;
+  const item = (d.scenes || []).find((s) => s.id === id);
+  if (!item) return;
+  clearPending();
+  state.editedAt = 0;
+  await act(() => state.app.callService("aidot_plus", "run_scene", { entity_id: d.entity_id, scene: id }), `On the house: ${sceneName(item)}`);
 }
 
 async function act(run, done) {
@@ -607,6 +703,7 @@ async function act(run, done) {
 
 async function refresh() {
   if (!(await loadDevices())) return;
+  renderScenes();
   renderLooks();
   renderShows();
 }

@@ -42,3 +42,4 @@ ATTR_BPM = "bpm"
 
 SERVICE_PLAY_SHOW = "play_show"
 SERVICE_STOP_SHOW = "stop_show"
+SERVICE_RUN_SCENE = "run_scene"
